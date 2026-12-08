@@ -1,4 +1,4 @@
-name: tendyra
+﻿name: tendyra
 
 services:
   db:
@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tendyra_dev_change_me}
       POSTGRES_DB: ${POSTGRES_DB:-tendyra}
     ports:
-      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
+      - "127.0.0.1:${DB_HOST_PORT:-55432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
