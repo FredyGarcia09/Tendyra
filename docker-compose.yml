@@ -1,0 +1,65 @@
+name: tendyra
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tendyra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tendyra_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-tendyra}
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Toolchain Rust (no hay Rust en el host Windows). Uso:
+  #   docker compose run --rm rust cargo check
+  rust:
+    profiles: ["tools"]
+    build:
+      context: ./docker
+      dockerfile: rust-dev.Dockerfile
+    working_dir: /workspace
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-tendyra}:${POSTGRES_PASSWORD:-tendyra_dev_change_me}@db:5432/${POSTGRES_DB:-tendyra}
+      CARGO_TERM_COLOR: always
+    volumes:
+      - ./backend:/workspace
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/workspace/target
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-tendyra}:${POSTGRES_PASSWORD:-tendyra_dev_change_me}@db:5432/${POSTGRES_DB:-tendyra}
+      BIND_ADDR: 0.0.0.0:8080
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    profiles: ["prod"]
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  cargo-registry:
+  cargo-target:
