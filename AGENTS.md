@@ -1,4 +1,4 @@
-﻿# AGENTS.md â€” Tendyra
+# AGENTS.md â€” Tendyra
 
 PWA local-first para gestionar cualquier tienda: POS, inventario, catÃ¡logo/pedidos de clientes y un **Concierge IA** (chat in-app, WhatsApp, voz).
 Stack: React 19 + TS + Tailwind v4 (`frontend/`) Â· Rust + axum + SeaORM (`backend/`) Â· PostgreSQL 17. Todo en Docker salvo Node.
