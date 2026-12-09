@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS idx_orders_tenant_status_created_id_desc;
+DROP INDEX IF EXISTS idx_orders_tenant_created_id_desc;
