@@ -66,7 +66,17 @@ Shell = Windows PowerShell 5.1: sin `&&`; usa `curl.exe`; JSON vía archivo o `C
 - Reporte final ≤ 200 palabras: archivos tocados, comandos ejecutados y su resultado, pendientes/riesgos.
 - Decisiones de arquitectura (DB, auth, local-first) las toma el SM/PO, no se cambian en ejecución.
 - Ejecución destructiva (borrar volúmenes, `git reset --hard`, push a `main`) requiere orden explícita del usuario.
-- **Verificación del SM:** los reportes de subagentes son afirmaciones, no hechos; el SM re-ejecuta checks y busca trampas (tests ignorados/vacíos, `unwrap`, SQL con `format!`, `eslint-disable`) antes de integrar.
+- **Verificación del SM (cero confianza ciega):** todo reporte de subagente es una afirmación, no un hecho. Antes de integrar, el SM re-ejecuta los checks por su cuenta, revisa `git diff --stat` (sin archivos ajenos) y busca trampas (`#[ignore]`, `it.skip`, `.unwrap()` fuera de tests, `format!` en SQL, `execute_unprepared` fuera de `migration/`, `dangerouslySetInnerHTML`, `as any`, `@ts-ignore`, `eslint-disable`, `allow(clippy`).
+
+## Qué sí / qué no (para cualquier agente)
+- **Sí:** SDD (spec primero, código después, spec/sprint actualizados al cierre), commits atómicos en `feature/*` o `fix/*` → `develop` (`--no-ff`), pruebas reales antes de reportar.
+- **No:** adivinar APIs/versiones, tocar archivos de otro dueño, saltar el checklist de seguridad, dejar tests vacíos/saltados, crear docs duplicados, o tocar `main` sin aprobación explícita del PO.
+
+## Cómo retomar en una sesión nueva (Handoff)
+1. Revisa `git branch --show-current` y `git status --short`: trabaja siempre en `develop` (o `feature/*` / `fix/*` desde `develop`).
+2. Lee el sprint activo (`docs/sprints/sprint-XX.md`: `✅` hecho, `🔄` en curso, `⬜` pendiente) y `docs/product/backlog.md`.
+3. Asegúrate de que **Docker Desktop** y `db` (`docker compose up -d db`) estén activos antes de compilar/probar Rust o PostgreSQL.
+4. Si hay cambios sin commitear de una sesión interrumpida, verifícalos con `scripts/check.ps1` antes de continuar o integrarlos.
 
 ## Git
 - `main` = estable; **nada se mergea ni se pushea a `main` sin aprobación explícita del PO**.

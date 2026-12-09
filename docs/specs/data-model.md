@@ -20,7 +20,7 @@ Extensiones: `citext`, `pg_trgm`, `pgcrypto`. Convenciones: PK `uuid` (UUIDv7 ge
 
 ## Índices
 products: `(tenant_id,id DESC) WHERE deleted_at IS NULL`; `(tenant_id,updated_at,id)`; GIN(search); GIN(name gin_trgm_ops); `(tenant_id,category_id)`; parcial low-stock `(tenant_id) WHERE track_stock AND stock_qty<=low_stock_threshold`.
-orders: `(tenant_id,status,created_at DESC)`; `(tenant_id,id DESC)`. movements: `(tenant_id,product_id,created_at DESC)`. audit: BRIN(changed_at) + `(tenant_id,table_name,record_id)`. ai_messages: `(conversation_id,created_at)`. Todas las FK indexadas.
+orders: `(tenant_id,status,created_at DESC)`; `(tenant_id,id DESC)`; `(tenant_id,created_at DESC,id DESC)`; `(tenant_id,status,created_at DESC,id DESC)`. movements: `(tenant_id,product_id,created_at DESC)`. audit: BRIN(changed_at) + `(tenant_id,table_name,record_id)`. ai_messages: `(conversation_id,created_at)`. Todas las FK indexadas.
 
 ## Triggers, funciones, procedimientos
 - `fn_set_updated_at()` BEFORE UPDATE en tablas con `updated_at`.
@@ -32,4 +32,4 @@ orders: `(tenant_id,status,created_at DESC)`; `(tenant_id,id DESC)`. movements: 
 - `fn_sales_summary(p_tenant,p_from,p_to)` → orders_count, revenue_cents, avg_ticket_cents, top_products jsonb. Vista `v_low_stock`.
 
 ## Migraciones
-`backend/migration/sql/0001_extensions`, `0002_core_tables`, `0003_triggers_audit`, `0004_indexes`, `0005_order_functions` (+ `.down.sql`). Inmutables una vez aplicadas.
+`backend/migration/sql/0001_extensions`, `0002_core_tables`, `0003_triggers_audit`, `0004_indexes`, `0005_order_functions`, `0006_orders_pagination_indexes` (+ `.down.sql`). Inmutables una vez aplicadas.
