@@ -6,7 +6,7 @@
 | Esquema DB, triggers, SP, índices | Database Engineer | ✅ |
 | API: auth, productos, órdenes, sync, reportes | API Engineer | ⬜ |
 | API: catálogo público, IA, webhook WhatsApp | API Engineer | ⬜ |
-| Plataforma front: tema, UI kit, PWA, sync, landing, auth, dashboard | Frontend Platform | ⬜ |
+| Plataforma front: tema, UI kit, PWA, sync, landing, auth, dashboard | Frontend Platform | ✅ |
 | POS, inventario, órdenes (UI) | Staff Features | ⬜ |
 | Catálogo público y Concierge (UI) | Customer Features | ⬜ |
 | Integración, smoke y revisión de seguridad | SM / Reviewer | ⬜ |
