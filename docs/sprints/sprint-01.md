@@ -3,7 +3,7 @@
 
 | Historia | Dueño | Estado |
 |---|---|---|
-| Esquema DB, triggers, SP, índices | Database Engineer | ⬜ |
+| Esquema DB, triggers, SP, índices | Database Engineer | ✅ |
 | API: auth, productos, órdenes, sync, reportes | API Engineer | ⬜ |
 | API: catálogo público, IA, webhook WhatsApp | API Engineer | ⬜ |
 | Plataforma front: tema, UI kit, PWA, sync, landing, auth, dashboard | Frontend Platform | ⬜ |
