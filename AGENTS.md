@@ -58,7 +58,7 @@ Shell = Windows PowerShell 5.1: sin `&&`; usa `curl.exe`; JSON vía archivo o `C
 
 ## Reglas de orquestación de agentes (costo, seguridad, rendimiento)
 - **Brief** del SM incluye: rol, **archivos de su propiedad exclusiva**, docs a leer, criterios de aceptación, comandos de verificación, formato de reporte.
-- Máx. **2 subagentes concurrentes**, en modelo Gemini (`pro`) para cuidar la cuota; tareas grandes en fases. Un subagente por área; reutilízalo (`send_message`) en vez de lanzar otro.
+- Máx. **3 subagentes concurrentes**, con el modelo que configuró el PO (heredado; no cambiarlo). Tareas grandes en fases. Un subagente por área; reutilízalo (`send_message`) en vez de lanzar otro.
 - **Ahorro de tokens:** filtra salidas largas (`| Select-Object -Last 40`), no releas archivos, no hagas polling.
 - Lee **solo** los docs referenciados; no explores todo el repo.
 - No toques archivos de otro dueño: pide el cambio al SM.
