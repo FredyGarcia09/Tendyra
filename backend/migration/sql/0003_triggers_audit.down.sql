@@ -1,0 +1,15 @@
+DROP TRIGGER IF EXISTS trg_apply_inventory_movement ON inventory_movements;
+DROP FUNCTION IF EXISTS fn_apply_inventory_movement();
+DROP TRIGGER IF EXISTS trg_products_audit ON products;
+DROP TRIGGER IF EXISTS trg_orders_audit ON orders;
+DROP TRIGGER IF EXISTS trg_users_audit ON users;
+DROP TRIGGER IF EXISTS trg_categories_audit ON categories;
+DROP FUNCTION IF EXISTS fn_audit();
+DROP TRIGGER IF EXISTS trg_tenants_updated_at ON tenants;
+DROP TRIGGER IF EXISTS trg_users_updated_at ON users;
+DROP TRIGGER IF EXISTS trg_categories_updated_at ON categories;
+DROP TRIGGER IF EXISTS trg_products_updated_at ON products;
+DROP TRIGGER IF EXISTS trg_customers_updated_at ON customers;
+DROP TRIGGER IF EXISTS trg_orders_updated_at ON orders;
+DROP TRIGGER IF EXISTS trg_ai_conversations_updated_at ON ai_conversations;
+DROP FUNCTION IF EXISTS fn_set_updated_at();
