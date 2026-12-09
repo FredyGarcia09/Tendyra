@@ -1,7 +1,39 @@
-[package]
+﻿[package]
 name = "api"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
+[features]
+default = ["run-migrations"]
+# Runs `migration::Migrator` at startup when RUN_MIGRATIONS=true.
+run-migrations = ["dep:migration", "dep:sea-orm-migration"]
+
 [dependencies]
+migration = { path = "../migration", optional = true }
+sea-orm-migration = { version = "1.1", default-features = false, features = ["runtime-tokio-rustls", "sqlx-postgres"], optional = true }
+axum = "0.8"
+axum-extra = { version = "0.10", features = ["cookie"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "cors", "compression-gzip", "limit", "timeout", "request-id", "set-header"] }
+tower_governor = "0.8"
+sea-orm = { version = "1.1", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-uuid", "with-chrono", "with-json", "with-ipnetwork"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+validator = { version = "0.20", features = ["derive"] }
+argon2 = "0.5"
+jsonwebtoken = "9"
+sha2 = "0.10"
+hmac = "0.12"
+subtle = "2.6"
+hex = "0.4"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+base64 = "0.22"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+time = "0.3"
