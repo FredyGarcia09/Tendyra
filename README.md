@@ -1,4 +1,4 @@
-﻿# Tendyra
+# Tendyra
 PWA local-first para gestionar cualquier tienda: POS, inventario, catálogo y Concierge IA (chat, WhatsApp, voz).
 
 ## Arranque rápido
