@@ -1,4 +1,4 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
 members = ["api", "migration"]
 
@@ -6,3 +6,8 @@ members = ["api", "migration"]
 edition = "2021"
 version = "0.1.0"
 publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
