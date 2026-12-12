@@ -1,0 +1,134 @@
+TENDYRA — RESUMEN TÉCNICO Y FUNCIONAL DEL PROYECTO
+====================================================
+
+1. QUÉ ES Y QUÉ SE PLANTEA
+--------------------------
+Tendyra es una Aplicación Web Progresiva (PWA) multi-tenant y local-first diseñada
+para operar cualquier tipo de negocio (comida, ropa, abarrotes, servicios, etc.).
+Integra en una sola plataforma:
+  - Punto de Venta (POS) con operación offline y sincronización automática.
+  - Gestor de inventario y categorías con atributos flexibles por giro.
+  - Catálogo web público por tienda (/s/:slug) para pedidos en línea.
+  - Gestión de órdenes y resumen de ventas.
+  - Concierge IA: asistente conversacional para clientes y staff (chat in-app,
+    integración prevista con WhatsApp Cloud API y pedidos por llamada de voz).
+
+Principios de diseño:
+  - Local-first: el POS sigue cobrando sin internet (IndexedDB + outbox idempotente).
+  - Multi-tenant desde el origen: datos aislados por negocio (tenant_id).
+  - Seguridad por defecto: autenticación con cookies HttpOnly, CSRF, headers
+    estrictos, rate limiting, SQL parametrizado y precios calculados en servidor/DB.
+  - Identidad visual propia ("Noir Signal"): tema oscuro editorial en negros,
+    grises y rojo señal (modo claro planeado para una etapa siguiente).
+
+
+2. STACK TECNOLÓGICO
+--------------------
+Frontend (PWA):
+  - React 19 + TypeScript (modo strict) + Vite 8 + vite-plugin-pwa (Workbox).
+  - Tailwind CSS v4 (tokens semánticos en CSS @theme, sin config JS).
+  - React Router v7 (carga lazy por ruta).
+  - TanStack Query v5 + @tanstack/react-virtual (paginación infinita y listas
+    virtualizadas) + Zustand v5 (estado de UI y carrito).
+  - React Hook Form + Zod v4 (validación de formularios).
+  - Dexie v4 / IndexedDB (catálogo local y cola outbox para ventas offline).
+  - Motion (animaciones GPU respetando prefers-reduced-motion) + Fontsource
+    (Instrument Serif, Hanken Grotesk, JetBrains Mono self-hosted).
+  - Vitest + Testing Library + ESLint (regla anti-XSS contra dangerouslySetInnerHTML).
+
+Backend (API REST):
+  - Rust (edition 2021) + Axum 0.8 + Tokio.
+  - SeaORM 1.1 + sea-orm-migration 1.1 (sobre sqlx-postgres con TLS rustls).
+  - Tower / tower-http (CORS allowlist, compresión gzip, timeout 30s, límite 1 MB,
+    request-id, headers de seguridad) + tower_governor 0.8 (rate limiting proxy-aware).
+  - Seguridad: Argon2id (contraseñas), JWT HS256 (15 min) + refresh tokens opacos
+    rotativos (SHA-256 en DB con detección de reuso por familia), CSRF double-submit
+    + validación de Origin, errores en RFC 7807 (application/problem+json).
+  - Observabilidad: tracing / tracing-subscriber (logs JSON sin PII ni query strings).
+
+Base de datos:
+  - PostgreSQL 17 (extensiones citext, pg_trgm, pgcrypto).
+  - Lógica crítica en DB: triggers (updated_at, auditoría, control de stock),
+    funciones PL/pgSQL (fn_place_order idempotente con bloqueo FOR UPDATE ordenado,
+    fn_next_order_number, fn_sales_summary), procedimiento almacenado
+    (sp_cancel_order), vista v_low_stock, tsvector generado e índices GIN/trigram/BRIN/compuestos.
+
+Infraestructura y despliegue:
+  - Docker + Docker Compose (PostgreSQL 17 Alpine, builder Rust multi-stage con
+    cargo-chef -> debian:bookworm-slim no-root, Nginx no-root para SPA + proxy /api).
+  - Contrato API documentado en OpenAPI 3.1 (docs/specs/api/openapi.yaml).
+
+
+3. QUÉ HAY CONSTRUIDO Y FUNCIONANDO HOY (SPRINT 1 COMPLETADO EN RAMA develop)
+----------------------------------------------------------------------------
+Base de datos (6 migraciones reversibles):
+  - Tablas: tenants, users, refresh_tokens, categories, products (con attributes
+    JSONB libre, borrado lógico y búsqueda full-text + trigrama), inventory_movements,
+    customers, tenant_counters, orders, order_items, audit_log, ai_conversations,
+    ai_messages.
+  - Precios y totales calculados exclusivamente en PostgreSQL; ventas offline
+    aceptadas con bandera needs_review si generan stock negativo; ventas normales
+    bloqueadas ante stock insuficiente (SQLSTATE TD001 -> HTTP 409).
+
+Backend API v1 (/api/v1):
+  - Salud y seed idempotente (tenant demo "Tacos El Rojo" con 40 productos).
+  - Auth completo: registro (crea negocio + owner), login, refresh rotativo,
+    logout y /auth/me con roles (owner, admin, manager, cashier).
+  - Categorías, productos (paginación keyset por cursor, búsqueda segura, ajuste
+    de stock) y sincronización delta (/sync/products).
+  - Órdenes: creación idempotente (header Idempotency-Key), listado por cursor,
+    detalle, cambio de estado y cancelación con devolución de stock.
+  - Reportes: resumen de ventas (/reports/summary) para owner/admin/manager.
+  - Catálogo público (/public/stores/{slug}/*): datos de tienda, categorías,
+    productos activos (sin costos internos) y checkout web con Idempotency-Key.
+  - Concierge IA (/ai/chat y /public/stores/{slug}/ai/chat): abstracción
+    LlmProvider con MockProvider (usa búsqueda real del catálogo del tenant) y
+    OpenAiCompatibleProvider (configurable vía AI_BASE_URL, AI_API_KEY, AI_MODEL).
+  - WhatsApp Cloud API (/webhooks/whatsapp): verificación de reto Meta (GET) y
+    validación criptográfica HMAC-SHA256 en tiempo constante (POST).
+
+Frontend PWA:
+  - Landing editorial ("Noir Signal"), registro y login.
+  - Shell responsivo (barra lateral desktop + navegación inferior móvil),
+    indicador offline, aviso de instalación PWA y Service Worker que nunca
+    cachea /api/v1/auth/ ni datos privados autenticados.
+  - Dashboard de ventas, POS 100% funcional offline con ticket animado y sync
+    automático, inventario virtualizado infinito, órdenes con paginación por
+    cursor, catálogo público /s/:slug con carrito y widget Concierge en texto plano.
+
+Calidad verificada:
+  - Suite automatizada verde: fmt, clippy (-D warnings), 23 tests unitarios en Rust,
+    ESLint, TypeScript check, 21 tests Vitest, build PWA (188 kB gzip principal).
+  - Prueba E2E real (smoke.ps1) aprobada contra PostgreSQL y API levantados.
+  - Auditoría de seguridad aplicada (rate limit seguro detrás de proxy, índices
+    compuestos en órdenes, Origin en auth y cabeceras limpias en Nginx).
+
+
+4. QUÉ FALTA / ROADMAP PLANTEADO
+--------------------------------
+Sprint 2 (siguiente incremento):
+  - Conectar el webhook de WhatsApp entrante al Concierge IA para responder al
+    cliente y crear pedidos en estado "pending" sujetos a confirmación.
+  - Streaming (SSE) y tool-calling seguro para que la IA arme carritos/pedidos.
+  - Modo claro en el frontend (tokens preparados en tokens.css).
+  - Row-Level Security (RLS) en PostgreSQL como segunda capa de aislamiento.
+
+Sprint 3 y posteriores:
+  - Pedidos por llamada telefónica / voz (especificado en docs/specs/voice.md:
+    Twilio SIP/Media Streams + modelo realtime speech-to-speech, cola de picos).
+  - Subida/gestión de imágenes de productos, módulo CRM de clientes, descuentos
+    e impuestos configurables y soporte multi-sucursal.
+
+
+5. PUNTOS CLAVE PARA EVALUAR INTEGRACIÓN O CAMBIOS
+--------------------------------------------------
+  - Contrato limpio: toda la comunicación pasa por REST JSON bajo /api/v1
+    (especificado en docs/specs/api/openapi.yaml).
+  - Adaptable a cualquier giro: los productos usan atributos JSONB libres sin
+    tener que alterar el esquema SQL por cada tipo de tienda.
+  - Proveedor IA desacoplado: funciona sin llaves externas (MockProvider) o con
+    cualquier endpoint compatible con /chat/completions de OpenAI.
+  - Webhook WhatsApp ya autenticado: solo falta conectar el flujo de respuesta
+    vía Meta Graph API usando las credenciales de cada tienda en tenants.settings.
+  - Separación web/API: se puede reemplazar o integrar el frontend o conectar
+    otros clientes (app móvil, quiosco, ERP externo) contra la misma API REST.
