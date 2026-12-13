@@ -10,7 +10,7 @@ Docs y UI en español (es-MX). Código, identificadores y commits en inglés (Co
 | Qué | Dónde |
 |---|---|
 | Visión y backlog | `docs/product/` |
-| Sprint actual y estado | `docs/sprints/sprint-01.md` |
+| Sprint actual y estado | `docs/sprints/sprint-02.md` |
 | Specs por feature (fuente de verdad) | `docs/specs/*.md`, contrato API `docs/specs/api/openapi.yaml` |
 | Modelo de datos | `docs/specs/data-model.md` |
 | Decisiones (ADR ≤ 1 pág.) | `docs/adr/` |
