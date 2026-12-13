@@ -14,7 +14,10 @@ pub async fn sales_summary(
     auth: AuthUser,
     Query(query): Query<SalesSummaryQuery>,
 ) -> Result<Json<SalesSummaryResponse>, AppError> {
-    require_role(&auth, &[Role::Owner, Role::Admin, Role::Manager])?;
-    let resp = service::summary(&state.db, auth.tenant_id, query).await?;
+    require_role(
+        &auth,
+        &[Role::Owner, Role::Admin, Role::Manager, Role::Cashier],
+    )?;
+    let resp = service::summary(&state.db, auth.tenant_id, auth.role, query).await?;
     Ok(Json(resp))
 }

@@ -7,4 +7,6 @@ pub mod orders;
 pub mod products;
 pub mod reports;
 pub mod sync;
+pub mod tenants;
+pub mod users;
 pub mod webhooks;

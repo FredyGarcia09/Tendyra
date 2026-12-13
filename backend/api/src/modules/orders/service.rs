@@ -7,14 +7,15 @@ use uuid::Uuid;
 use crate::db::with_actor_txn;
 use crate::entities::order_item;
 use crate::error::AppError;
-use crate::pagination::{
-    decode_cursor, encode_cursor, normalize_limit, Cursor, PageMeta, PagedResponse,
-};
+use crate::pagination::{decode_cursor, encode_cursor, normalize_limit, Cursor, PageMeta};
 
-use super::dto::{CreateOrderRequest, ListOrdersQuery, OrderDto};
+use super::dto::{CreateOrderRequest, ListOrdersQuery, OrderDto, OrdersListResponse};
 use super::repo;
 
-const VALID_CHANNELS: &[&str] = &["pos", "web", "whatsapp", "voice", "app"];
+const VALID_CHANNELS: &[&str] = &["pos", "web", "whatsapp", "voice", "app", "concierge"];
+const VALID_FULFILLMENT_TYPES: &[&str] = &["pickup", "delivery"];
+const VALID_PAYMENT_METHODS: &[&str] = &["cash", "card", "transfer"];
+const VALID_INITIAL_STATUSES: &[&str] = &["pending", "completed"];
 const VALID_FILTER_STATUSES: &[&str] = &[
     "pending",
     "confirmed",
@@ -58,7 +59,7 @@ pub async fn list(
     db: &DatabaseConnection,
     tenant_id: Uuid,
     query: ListOrdersQuery,
-) -> Result<PagedResponse<OrderDto>, AppError> {
+) -> Result<OrdersListResponse, AppError> {
     let limit = normalize_limit(query.limit)?;
     let cursor = query
         .cursor
@@ -82,8 +83,24 @@ pub async fn list(
         None => None,
     };
 
-    let mut rows =
-        repo::list_orders(db, tenant_id, status_filter.as_deref(), cursor, limit).await?;
+    let q_filter = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let (mut rows, counts) = tokio::try_join!(
+        repo::list_orders(
+            db,
+            tenant_id,
+            status_filter.as_deref(),
+            q_filter.as_deref(),
+            cursor,
+            limit,
+        ),
+        repo::count_orders_by_status(db, tenant_id),
+    )?;
 
     let has_more = rows.len() > limit as usize;
     if has_more {
@@ -118,13 +135,14 @@ pub async fn list(
         })
         .collect();
 
-    Ok(PagedResponse {
+    Ok(OrdersListResponse {
         data,
         page: PageMeta {
             next_cursor,
             has_more,
             limit,
         },
+        counts,
     })
 }
 
@@ -155,11 +173,59 @@ pub async fn create(
     if !VALID_CHANNELS.contains(&channel.as_str()) {
         return Err(AppError::validation_field(
             "channel",
-            "channel must be one of: pos, web, whatsapp, voice, app",
+            "channel must be one of: pos, web, whatsapp, voice, app, concierge",
         ));
     }
 
+    let fulfillment_type = req
+        .fulfillment_type
+        .as_deref()
+        .map(|f| f.trim().to_ascii_lowercase())
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| "pickup".to_string());
+    if !VALID_FULFILLMENT_TYPES.contains(&fulfillment_type.as_str()) {
+        return Err(AppError::validation_field(
+            "fulfillment_type",
+            "fulfillment_type must be one of: pickup, delivery",
+        ));
+    }
+
+    let payment_method = match normalize_opt(req.payment_method) {
+        Some(pm) => {
+            let lower = pm.to_ascii_lowercase();
+            if !VALID_PAYMENT_METHODS.contains(&lower.as_str()) {
+                return Err(AppError::validation_field(
+                    "payment_method",
+                    "payment_method must be one of: cash, card, transfer",
+                ));
+            }
+            Some(lower)
+        }
+        None => None,
+    };
+
+    let initial_status = match normalize_opt(req.initial_status) {
+        Some(st) => {
+            let lower = st.to_ascii_lowercase();
+            if !VALID_INITIAL_STATUSES.contains(&lower.as_str()) {
+                return Err(AppError::validation_field(
+                    "initial_status",
+                    "initial_status must be one of: pending, completed",
+                ));
+            }
+            lower
+        }
+        None => {
+            if channel == "pos" {
+                "completed".to_string()
+            } else {
+                "pending".to_string()
+            }
+        }
+    };
+
     let items_json = serde_json::to_value(&req.items).map_err(|_| AppError::Internal)?;
+    let delivery_address = normalize_opt(req.delivery_address);
     let customer_name = normalize_opt(req.customer_name);
     let customer_phone = normalize_opt(req.customer_phone);
     let notes = normalize_opt(req.notes);
@@ -181,6 +247,10 @@ pub async fn create(
                     idempotency_key,
                     offline,
                     placed_at,
+                    fulfillment_type,
+                    delivery_address,
+                    payment_method,
+                    initial_status,
                 },
             )
             .await?;
@@ -286,6 +356,10 @@ mod tests {
                 notes: None,
             }],
             channel: None,
+            fulfillment_type: None,
+            delivery_address: None,
+            payment_method: None,
+            initial_status: None,
             customer_name: None,
             customer_phone: None,
             notes: None,

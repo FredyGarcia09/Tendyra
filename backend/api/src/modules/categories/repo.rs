@@ -32,23 +32,42 @@ pub async fn find_by_id_and_tenant<C: ConnectionTrait>(
         .await?)
 }
 
+pub struct NewCategory {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub position: i32,
+    pub is_active: bool,
+}
+
 pub async fn insert<C: ConnectionTrait>(
     conn: &C,
-    id: Uuid,
-    tenant_id: Uuid,
-    name: String,
-    slug: String,
-    position: i32,
-    is_active: bool,
+    input: NewCategory,
 ) -> Result<category::Model, AppError> {
     let model = category::ActiveModel {
-        id: Set(id),
-        tenant_id: Set(tenant_id),
-        name: Set(name),
-        slug: Set(slug),
-        position: Set(position),
-        is_active: Set(is_active),
+        id: Set(input.id),
+        tenant_id: Set(input.tenant_id),
+        name: Set(input.name),
+        slug: Set(input.slug),
+        description: Set(input.description),
+        position: Set(input.position),
+        is_active: Set(input.is_active),
         ..Default::default()
     };
     Ok(model.insert(conn).await?)
+}
+
+pub async fn delete_by_id_and_tenant<C: ConnectionTrait>(
+    conn: &C,
+    id: Uuid,
+    tenant_id: Uuid,
+) -> Result<u64, AppError> {
+    let res = category::Entity::delete_many()
+        .filter(category::Column::Id.eq(id))
+        .filter(category::Column::TenantId.eq(tenant_id))
+        .exec(conn)
+        .await?;
+    Ok(res.rows_affected)
 }

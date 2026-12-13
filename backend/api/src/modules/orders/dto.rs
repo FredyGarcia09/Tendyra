@@ -4,12 +4,14 @@ use uuid::Uuid;
 use validator::Validate;
 
 use crate::entities::{order, order_item};
+use crate::pagination::PageMeta;
 
 #[derive(Debug, Deserialize)]
 pub struct ListOrdersQuery {
     pub cursor: Option<String>,
     pub limit: Option<u64>,
     pub status: Option<String>,
+    pub q: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Validate)]
@@ -26,6 +28,11 @@ pub struct CreateOrderRequest {
     #[validate(length(min = 1, max = 200), nested)]
     pub items: Vec<OrderItemInput>,
     pub channel: Option<String>,
+    pub fulfillment_type: Option<String>,
+    #[validate(length(max = 300))]
+    pub delivery_address: Option<String>,
+    pub payment_method: Option<String>,
+    pub initial_status: Option<String>,
     #[validate(length(max = 120))]
     pub customer_name: Option<String>,
     #[validate(length(max = 40))]
@@ -73,6 +80,11 @@ pub struct OrderDto {
     pub number: i64,
     pub channel: String,
     pub status: String,
+    pub fulfillment_type: String,
+    pub delivery_address: Option<String>,
+    pub delivery_fee_cents: i64,
+    pub payment_method: Option<String>,
+    pub estimated_minutes: i32,
     pub subtotal_cents: i64,
     pub discount_cents: i64,
     pub tax_cents: i64,
@@ -82,6 +94,11 @@ pub struct OrderDto {
     pub notes: Option<String>,
     pub needs_review: bool,
     pub placed_at: DateTime<Utc>,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub preparing_at: Option<DateTime<Utc>>,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub cancelled_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub items: Vec<OrderItemDto>,
 }
@@ -93,6 +110,11 @@ impl OrderDto {
             number: m.number,
             channel: m.channel,
             status: m.status,
+            fulfillment_type: m.fulfillment_type,
+            delivery_address: m.delivery_address,
+            delivery_fee_cents: m.delivery_fee_cents,
+            payment_method: m.payment_method,
+            estimated_minutes: m.estimated_minutes,
             subtotal_cents: m.subtotal_cents,
             discount_cents: m.discount_cents,
             tax_cents: m.tax_cents,
@@ -102,8 +124,30 @@ impl OrderDto {
             notes: m.notes,
             needs_review: m.needs_review,
             placed_at: m.placed_at,
+            confirmed_at: m.confirmed_at,
+            preparing_at: m.preparing_at,
+            ready_at: m.ready_at,
+            completed_at: m.completed_at,
+            cancelled_at: m.cancelled_at,
             created_at: m.created_at,
             items: items.into_iter().map(OrderItemDto::from).collect(),
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct OrderStatusCounts {
+    pub pending: i64,
+    pub confirmed: i64,
+    pub preparing: i64,
+    pub ready: i64,
+    pub completed: i64,
+    pub cancelled: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OrdersListResponse {
+    pub data: Vec<OrderDto>,
+    pub page: PageMeta,
+    pub counts: OrderStatusCounts,
 }

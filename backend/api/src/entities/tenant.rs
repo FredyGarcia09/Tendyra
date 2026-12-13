@@ -10,6 +10,8 @@ pub struct Model {
     pub business_type: String,
     pub currency: String,
     pub timezone: String,
+    pub is_listed: bool,
+    pub is_open: bool,
     pub settings: Json,
     pub created_at: DateTimeUtc,
     pub updated_at: DateTimeUtc,

@@ -10,12 +10,20 @@ use uuid::Uuid;
 use crate::entities::{inventory_movement, product};
 use crate::error::AppError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StockState {
+    Low,
+    Out,
+    Ok,
+}
+
 pub struct ProductFilter {
     pub tenant_id: Uuid,
     pub cursor_id: Option<Uuid>,
     pub q: Option<String>,
     pub category_id: Option<Uuid>,
     pub active: Option<bool>,
+    pub stock_state: Option<StockState>,
     pub limit: u64,
 }
 
@@ -63,6 +71,28 @@ pub async fn list_products<C: ConnectionTrait>(
 
     if let Some(is_active) = filter.active {
         query = query.filter(product::Column::IsActive.eq(is_active));
+    }
+
+    if let Some(stock_state) = filter.stock_state {
+        let cond = match stock_state {
+            StockState::Out => Condition::all()
+                .add(product::Column::TrackStock.eq(true))
+                .add(product::Column::StockQty.lte(0)),
+            StockState::Low => Condition::all()
+                .add(product::Column::TrackStock.eq(true))
+                .add(product::Column::StockQty.gt(0))
+                .add(
+                    Expr::col(product::Column::StockQty)
+                        .lte(Expr::col(product::Column::LowStockThreshold)),
+                ),
+            StockState::Ok => Condition::any()
+                .add(product::Column::TrackStock.eq(false))
+                .add(
+                    Expr::col(product::Column::StockQty)
+                        .gt(Expr::col(product::Column::LowStockThreshold)),
+                ),
+        };
+        query = query.filter(cond);
     }
 
     if let Some(cursor_id) = filter.cursor_id {

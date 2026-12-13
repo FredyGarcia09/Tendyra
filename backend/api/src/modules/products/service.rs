@@ -44,6 +44,26 @@ pub async fn list(
         None => None,
     };
 
+    let stock_state = match query
+        .stock_state
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "low" => Some(repo::StockState::Low),
+            "out" => Some(repo::StockState::Out),
+            "ok" => Some(repo::StockState::Ok),
+            _ => {
+                return Err(AppError::validation_field(
+                    "stock_state",
+                    "stock_state must be one of: low, out, ok",
+                ));
+            }
+        },
+        None => None,
+    };
+
     let mut rows = repo::list_products(
         db,
         repo::ProductFilter {
@@ -52,6 +72,7 @@ pub async fn list(
             q: query.q,
             category_id: query.category_id,
             active: query.active,
+            stock_state,
             limit,
         },
     )

@@ -22,7 +22,8 @@ use crate::middleware::auth::require_auth_middleware;
 use crate::middleware::csrf::{csrf_middleware, verify_optional_origin_middleware};
 use crate::middleware::security_headers::security_headers_middleware;
 use crate::modules::{
-    ai, auth, catalog, categories, health, orders, products, reports, sync, webhooks,
+    ai, auth, catalog, categories, health, orders, products, reports, sync, tenants, users,
+    webhooks,
 };
 use crate::state::AppState;
 
@@ -115,12 +116,17 @@ pub fn build_router(state: AppState) -> Result<Router, AppError> {
             post(catalog::handlers::create_order),
         )
         .route(
+            "/public/stores/{slug}/orders/lookup",
+            get(catalog::handlers::lookup_order),
+        )
+        .route(
             "/public/stores/{slug}/ai/chat",
             post(ai::handlers::public_chat),
         )
         .layer(GovernorLayer::new(public_write_governor_conf));
 
     let public_catalog = Router::new()
+        .route("/public/stores", get(catalog::handlers::list_stores))
         .route("/public/stores/{slug}", get(catalog::handlers::get_store))
         .route(
             "/public/stores/{slug}/categories",
@@ -144,8 +150,22 @@ pub fn build_router(state: AppState) -> Result<Router, AppError> {
     let protected = Router::new()
         .route("/auth/me", get(auth::handlers::me))
         .route(
+            "/tenant",
+            get(tenants::handlers::get_tenant).patch(tenants::handlers::update_tenant),
+        )
+        .route(
+            "/users",
+            get(users::handlers::list_users).post(users::handlers::create_user),
+        )
+        .route("/users/{id}", patch(users::handlers::update_user))
+        .route(
             "/categories",
             get(categories::handlers::list_categories).post(categories::handlers::create_category),
+        )
+        .route(
+            "/categories/{id}",
+            patch(categories::handlers::update_category)
+                .delete(categories::handlers::delete_category),
         )
         .route(
             "/products",

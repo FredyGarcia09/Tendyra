@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::db::with_actor_txn;
 use crate::entities::{tenant, user};
 use crate::error::AppError;
+use crate::modules::tenants::dto::StoreProfileSettings;
 use crate::security::jwt::{encode_access_token, Role};
 use crate::security::password::{dummy_verify, hash_password, verify_password};
 use crate::security::tokens::{generate_opaque_token, hash_refresh_token, REFRESH_TOKEN_TTL_DAYS};
@@ -39,7 +40,7 @@ impl RequestMeta {
     }
 }
 
-const VALID_BUSINESS_TYPES: &[&str] = &["food", "retail", "apparel", "services", "other"];
+pub const VALID_BUSINESS_TYPES: &[&str] = &["food", "retail", "apparel", "services", "other"];
 
 pub fn is_valid_slug(slug: &str) -> bool {
     (3..=40).contains(&slug.len())
@@ -86,13 +87,8 @@ fn to_user_response(u: user::Model, t: tenant::Model) -> UserResponse {
         email: u.email,
         full_name: u.full_name,
         role: u.role,
-        tenant: TenantDto {
-            id: t.id,
-            slug: t.slug,
-            name: t.name,
-            business_type: t.business_type,
-            currency: t.currency,
-        },
+        is_active: u.is_active,
+        tenant: TenantDto::from(t),
     }
 }
 
@@ -157,6 +153,17 @@ pub async fn register(
     let tenant_name = req.tenant_name.trim().to_string();
     let full_name = req.full_name.trim().to_string();
 
+    let mut initial_profile = StoreProfileSettings {
+        tagline: req.tagline,
+        address: req.address,
+        phone: req.phone,
+        hours: req.hours,
+        ..Default::default()
+    };
+    initial_profile.normalize_and_validate()?;
+    let initial_settings =
+        serde_json::to_value(&initial_profile).map_err(|_| AppError::Internal)?;
+
     let (created_user, created_tenant) = with_actor_txn(db, Some(user_id), move |txn| {
         Box::pin(async move {
             let t = repo::insert_tenant(
@@ -166,6 +173,7 @@ pub async fn register(
                     slug,
                     name: tenant_name,
                     business_type,
+                    settings: initial_settings,
                 },
             )
             .await?;

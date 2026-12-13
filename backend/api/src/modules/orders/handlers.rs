@@ -6,10 +6,11 @@ use validator::Validate;
 
 use crate::error::{AppError, AppJson};
 use crate::middleware::auth::AuthUser;
-use crate::pagination::PagedResponse;
 use crate::state::AppState;
 
-use super::dto::{CreateOrderRequest, ListOrdersQuery, OrderDto, UpdateOrderStatusRequest};
+use super::dto::{
+    CreateOrderRequest, ListOrdersQuery, OrderDto, OrdersListResponse, UpdateOrderStatusRequest,
+};
 use super::service;
 
 pub const IDEMPOTENCY_HEADER: &str = "idempotency-key";
@@ -18,7 +19,7 @@ pub async fn list_orders(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(query): Query<ListOrdersQuery>,
-) -> Result<Json<PagedResponse<OrderDto>>, AppError> {
+) -> Result<Json<OrdersListResponse>, AppError> {
     let resp = service::list(&state.db, auth.tenant_id, query).await?;
     Ok(Json(resp))
 }

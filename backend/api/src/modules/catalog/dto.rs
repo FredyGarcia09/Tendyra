@@ -1,10 +1,20 @@
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::entities::{category, product, tenant};
-use crate::modules::orders::dto::OrderItemInput;
+use crate::entities::{category, order, order_item, product};
+use crate::modules::orders::dto::{OrderItemDto, OrderItemInput};
+use crate::modules::tenants::dto::StoreProfileSettings;
+
+#[derive(Debug, Deserialize)]
+pub struct PublicStoresQuery {
+    pub cursor: Option<String>,
+    pub limit: Option<u64>,
+    pub q: Option<String>,
+    pub business_type: Option<String>,
+}
 
 #[derive(Debug, Serialize)]
 pub struct PublicStoreDto {
@@ -14,19 +24,10 @@ pub struct PublicStoreDto {
     pub business_type: String,
     pub currency: String,
     pub timezone: String,
-}
-
-impl From<tenant::Model> for PublicStoreDto {
-    fn from(m: tenant::Model) -> Self {
-        Self {
-            id: m.id,
-            slug: m.slug,
-            name: m.name,
-            business_type: m.business_type,
-            currency: m.currency,
-            timezone: m.timezone,
-        }
-    }
+    pub is_open: bool,
+    pub active_products_count: i64,
+    pub estimated_wait_minutes: i32,
+    pub settings: StoreProfileSettings,
 }
 
 #[derive(Debug, Serialize)]
@@ -34,6 +35,7 @@ pub struct PublicCategoryDto {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
+    pub description: Option<String>,
     pub position: i32,
 }
 
@@ -43,6 +45,7 @@ impl From<category::Model> for PublicCategoryDto {
             id: m.id,
             name: m.name,
             slug: m.slug,
+            description: m.description,
             position: m.position,
         }
     }
@@ -95,10 +98,60 @@ impl From<product::Model> for PublicProductDto {
 pub struct PublicOrderRequest {
     #[validate(length(min = 1, max = 100), nested)]
     pub items: Vec<OrderItemInput>,
+    pub channel: Option<String>,
+    pub fulfillment_type: Option<String>,
+    #[validate(length(max = 300))]
+    pub delivery_address: Option<String>,
+    pub payment_method: Option<String>,
     #[validate(length(max = 120))]
     pub customer_name: Option<String>,
     #[validate(length(max = 40))]
     pub customer_phone: Option<String>,
     #[validate(length(max = 1000))]
     pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublicOrderLookupQuery {
+    pub number: Option<i64>,
+    pub phone: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PublicOrderLookupDto {
+    pub number: i64,
+    pub status: String,
+    pub fulfillment_type: String,
+    pub delivery_fee_cents: i64,
+    pub subtotal_cents: i64,
+    pub total_cents: i64,
+    pub estimated_minutes: i32,
+    pub items: Vec<OrderItemDto>,
+    pub placed_at: DateTime<Utc>,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub preparing_at: Option<DateTime<Utc>>,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub cancelled_at: Option<DateTime<Utc>>,
+}
+
+impl PublicOrderLookupDto {
+    pub fn from_model(m: order::Model, items: Vec<order_item::Model>) -> Self {
+        Self {
+            number: m.number,
+            status: m.status,
+            fulfillment_type: m.fulfillment_type,
+            delivery_fee_cents: m.delivery_fee_cents,
+            subtotal_cents: m.subtotal_cents,
+            total_cents: m.total_cents,
+            estimated_minutes: m.estimated_minutes,
+            items: items.into_iter().map(OrderItemDto::from).collect(),
+            placed_at: m.placed_at,
+            confirmed_at: m.confirmed_at,
+            preparing_at: m.preparing_at,
+            ready_at: m.ready_at,
+            completed_at: m.completed_at,
+            cancelled_at: m.cancelled_at,
+        }
+    }
 }

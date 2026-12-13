@@ -104,6 +104,7 @@ pub async fn search_catalog_for_prompt<C: ConnectionTrait>(
             q: Some(query_text.to_string()),
             category_id: None,
             active: Some(true),
+            stock_state: None,
             limit: 8,
         },
     )
@@ -121,6 +122,7 @@ pub async fn search_catalog_for_prompt<C: ConnectionTrait>(
             q: None,
             category_id: None,
             active: Some(true),
+            stock_state: None,
             limit: 8,
         },
     )

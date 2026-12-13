@@ -8,6 +8,7 @@ pub struct Model {
     pub tenant_id: Uuid,
     pub name: String,
     pub slug: String,
+    pub description: Option<String>,
     pub position: i32,
     pub is_active: bool,
     pub created_at: DateTimeUtc,

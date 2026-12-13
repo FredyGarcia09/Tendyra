@@ -20,6 +20,7 @@ pub async fn staff_chat(
         state.ai_provider.as_ref(),
         auth.tenant_id,
         Some(auth.user_id),
+        Some(auth.role),
         "staff",
         payload,
     )

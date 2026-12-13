@@ -5,7 +5,7 @@
 |---|---|---|
 | Migración `0007`: perfil tienda, categorías, órdenes/timestamps, `fn_dashboard_metrics` | Database Engineer | ✅ |
 | Plataforma UI + diseño (`Select`, `Textarea`, `StoreMark`, directorio vivo, `RegisterPage` corregida, Dashboard enriquecido, `/app/team`, `/app/settings`) | Frontend Platform | ✅ |
-| API Rust: `/tenant`, `/users`, `PATCH/DELETE /categories`, filtro stock, órdenes/lookup, directorio público, métricas por rol y seed | API Engineer | ⬜ |
+| API Rust: `/tenant`, `/users`, `PATCH/DELETE /categories`, filtro stock, órdenes/lookup, directorio público, métricas por rol y seed | API Engineer | ✅ |
 | Staff UI: POS con método pago, Inventario KPIs/atributos/`±1`/categorías, Órdenes búsqueda/timeline | Staff Features | ⬜ |
 | Customer UI: Catálogo con perfil/entrega/`OrderLookupDialog` y Concierge 2 columnas con pulso en vivo | Customer Features | ⬜ |
 | Integración, `smoke.ps1` ampliado, `check.ps1` y revisión de seguridad Sprint 2 | SM / Reviewer | ⬜ |
