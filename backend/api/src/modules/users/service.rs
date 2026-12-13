@@ -96,6 +96,13 @@ pub fn authorize_user_update(
     Ok(())
 }
 
+pub fn should_revoke_refresh_tokens(
+    requested_is_active: Option<bool>,
+    password_changed: bool,
+) -> bool {
+    requested_is_active == Some(false) || password_changed
+}
+
 pub async fn list(db: &DatabaseConnection, tenant_id: Uuid) -> Result<Vec<StaffUserDto>, AppError> {
     let rows = repo::list_by_tenant(db, tenant_id).await?;
     Ok(rows.into_iter().map(StaffUserDto::from).collect())
@@ -199,13 +206,14 @@ pub async fn update(
             if let Some(is_active) = req.is_active {
                 am.is_active = Set(is_active);
             }
+            let password_changed = new_password_hash.is_some();
             if let Some(hash) = new_password_hash {
                 am.password_hash = Set(hash);
             }
 
             let saved = am.update(txn).await?;
 
-            if req.is_active == Some(false) {
+            if should_revoke_refresh_tokens(req.is_active, password_changed) {
                 repo::revoke_all_refresh_tokens_for_user(txn, target_user_id, Utc::now()).await?;
             }
 
@@ -322,5 +330,11 @@ mod tests {
             None
         )
         .is_err());
+
+        assert!(should_revoke_refresh_tokens(Some(false), false));
+        assert!(should_revoke_refresh_tokens(None, true));
+        assert!(should_revoke_refresh_tokens(Some(true), true));
+        assert!(!should_revoke_refresh_tokens(Some(true), false));
+        assert!(!should_revoke_refresh_tokens(None, false));
     }
 }

@@ -5,7 +5,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use crate::entities::{category, order, order_item, product};
-use crate::modules::orders::dto::{OrderItemDto, OrderItemInput};
+use crate::modules::orders::dto::{OrderDto, OrderItemDto, OrderItemInput};
 use crate::modules::tenants::dto::StoreProfileSettings;
 
 #[derive(Debug, Deserialize)]
@@ -109,6 +109,51 @@ pub struct PublicOrderRequest {
     pub customer_phone: Option<String>,
     #[validate(length(max = 1000))]
     pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PublicOrderResponse {
+    pub id: Uuid,
+    pub number: i64,
+    pub channel: String,
+    pub status: String,
+    pub fulfillment_type: String,
+    pub delivery_fee_cents: i64,
+    pub payment_method: Option<String>,
+    pub estimated_minutes: i32,
+    pub subtotal_cents: i64,
+    pub total_cents: i64,
+    pub placed_at: DateTime<Utc>,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub preparing_at: Option<DateTime<Utc>>,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub cancelled_at: Option<DateTime<Utc>>,
+    pub items: Vec<OrderItemDto>,
+}
+
+impl From<OrderDto> for PublicOrderResponse {
+    fn from(o: OrderDto) -> Self {
+        Self {
+            id: o.id,
+            number: o.number,
+            channel: o.channel,
+            status: o.status,
+            fulfillment_type: o.fulfillment_type,
+            delivery_fee_cents: o.delivery_fee_cents,
+            payment_method: o.payment_method,
+            estimated_minutes: o.estimated_minutes,
+            subtotal_cents: o.subtotal_cents,
+            total_cents: o.total_cents,
+            placed_at: o.placed_at,
+            confirmed_at: o.confirmed_at,
+            preparing_at: o.preparing_at,
+            ready_at: o.ready_at,
+            completed_at: o.completed_at,
+            cancelled_at: o.cancelled_at,
+            items: o.items,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

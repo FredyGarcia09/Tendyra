@@ -26,6 +26,7 @@ pub struct ProblemDetails {
 #[derive(Debug)]
 pub enum AppError {
     Validation(HashMap<String, Vec<String>>),
+    Unprocessable(HashMap<String, Vec<String>>),
     BadRequest(String),
     Unauthorized(String),
     Forbidden(String),
@@ -70,6 +71,12 @@ impl AppError {
         Self::Validation(map)
     }
 
+    pub fn unprocessable_field(field: impl Into<String>, msg: impl Into<String>) -> Self {
+        let mut map = HashMap::new();
+        map.insert(field.into(), vec![msg.into()]);
+        Self::Unprocessable(map)
+    }
+
     fn status_and_body(&self) -> (StatusCode, ProblemDetails) {
         match self {
             Self::Validation(errors) => (
@@ -78,6 +85,16 @@ impl AppError {
                     kind: format!("{PROBLEM_BASE}validation_error"),
                     title: "Validation failed",
                     status: 400,
+                    detail: Some("One or more fields are invalid".to_string()),
+                    errors: Some(errors.clone()),
+                },
+            ),
+            Self::Unprocessable(errors) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ProblemDetails {
+                    kind: format!("{PROBLEM_BASE}unprocessable_entity"),
+                    title: "Unprocessable entity",
+                    status: 422,
                     detail: Some("One or more fields are invalid".to_string()),
                     errors: Some(errors.clone()),
                 },
