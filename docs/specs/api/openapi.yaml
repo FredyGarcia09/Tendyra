@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Tendyra API
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    Contrato v1. Errores: application/problem+json (RFC 7807).
+    Contrato v1.1 (Sprint 2). Errores: application/problem+json (RFC 7807).
     Auth por cookies HttpOnly (`tendyra_at`, `tendyra_rt`); en POST/PUT/PATCH/DELETE autenticados enviar `X-CSRF-Token` (valor de la cookie `tendyra_csrf`).
     Paginación keyset: ?cursor&limit(default 20, max 100) -> {data, page:{next_cursor,has_more,limit}}.
     Dinero en centavos (integer). Fechas ISO-8601 UTC.
@@ -12,9 +12,10 @@ components:
   schemas:
     Page: { type: object, required: [next_cursor, has_more, limit], properties: { next_cursor: { type: [string, "null"] }, has_more: { type: boolean }, limit: { type: integer } } }
     Problem: { type: object, required: [type, title, status], properties: { type: { type: string }, title: { type: string }, status: { type: integer }, detail: { type: string }, errors: { type: object, additionalProperties: { type: array, items: { type: string } } } } }
-    User: { type: object, properties: { id: { type: string, format: uuid }, tenant_id: { type: string, format: uuid }, email: { type: string }, full_name: { type: string }, role: { enum: [owner, admin, manager, cashier] }, tenant: { $ref: "#/components/schemas/Tenant" } } }
-    Tenant: { type: object, properties: { id: { type: string }, slug: { type: string }, name: { type: string }, business_type: { type: string }, currency: { type: string } } }
-    Category: { type: object, properties: { id: { type: string }, name: { type: string }, slug: { type: string }, position: { type: integer }, is_active: { type: boolean } } }
+    Tenant: { type: object, properties: { id: { type: string }, slug: { type: string }, name: { type: string }, business_type: { type: string }, currency: { type: string }, is_listed: { type: boolean }, is_open: { type: boolean }, settings: { type: object } } }
+    User: { type: object, properties: { id: { type: string, format: uuid }, tenant_id: { type: string, format: uuid }, email: { type: string }, full_name: { type: string }, role: { enum: [owner, admin, manager, cashier] }, is_active: { type: boolean }, tenant: { $ref: "#/components/schemas/Tenant" } } }
+    StaffUser: { type: object, properties: { id: { type: string, format: uuid }, email: { type: string }, full_name: { type: string }, role: { enum: [owner, admin, manager, cashier] }, is_active: { type: boolean }, last_login_at: { type: [string, "null"] }, created_at: { type: string } } }
+    Category: { type: object, properties: { id: { type: string }, name: { type: string }, slug: { type: string }, description: { type: [string, "null"] }, position: { type: integer }, is_active: { type: boolean } } }
     Product:
       type: object
       properties:
@@ -34,20 +35,31 @@ components:
         deleted_at: { type: [string, "null"] }
         updated_at: { type: string }
     OrderItemInput: { type: object, required: [product_id, quantity], properties: { product_id: { type: string }, quantity: { type: integer, minimum: 1 }, notes: { type: string } } }
-    OrderInput: { type: object, required: [items], properties: { items: { type: array, minItems: 1, items: { $ref: "#/components/schemas/OrderItemInput" } }, customer_name: { type: string }, customer_phone: { type: string }, notes: { type: string }, offline: { type: boolean }, placed_at: { type: string } } }
-    Order: { type: object, properties: { id: { type: string }, number: { type: integer }, channel: { type: string }, status: { type: string }, total_cents: { type: integer }, subtotal_cents: { type: integer }, customer_name: { type: string }, customer_phone: { type: string }, needs_review: { type: boolean }, placed_at: { type: string }, items: { type: array, items: { type: object } } } }
+    OrderInput: { type: object, required: [items], properties: { items: { type: array, minItems: 1, items: { $ref: "#/components/schemas/OrderItemInput" } }, channel: { enum: [pos, web, concierge, app] }, fulfillment_type: { enum: [pickup, delivery] }, delivery_address: { type: string }, payment_method: { enum: [cash, card, transfer] }, initial_status: { enum: [pending, completed] }, customer_name: { type: string }, customer_phone: { type: string }, notes: { type: string }, offline: { type: boolean }, placed_at: { type: string } } }
+    Order: { type: object, properties: { id: { type: string }, number: { type: integer }, channel: { type: string }, status: { type: string }, fulfillment_type: { type: string }, delivery_address: { type: [string, "null"] }, delivery_fee_cents: { type: integer }, payment_method: { type: [string, "null"] }, estimated_minutes: { type: integer }, subtotal_cents: { type: integer }, total_cents: { type: integer }, customer_name: { type: [string, "null"] }, customer_phone: { type: [string, "null"] }, needs_review: { type: boolean }, placed_at: { type: string }, confirmed_at: { type: [string, "null"] }, preparing_at: { type: [string, "null"] }, ready_at: { type: [string, "null"] }, completed_at: { type: [string, "null"] }, cancelled_at: { type: [string, "null"] }, items: { type: array, items: { type: object } } } }
 paths:
   /health: { get: { summary: Estado y DB, responses: { "200": { description: "{status:ok, db:ok}" } } } }
-  /auth/register: { post: { summary: Crea tenant + owner (inicia sesión), requestBody: { description: "{tenant_name, business_type, slug?, full_name, email, password(min 10)}" }, responses: { "201": { description: User + set-cookie }, "409": { description: email/slug existe } } } }
+  /auth/register: { post: { summary: Crea tenant + owner (inicia sesión), requestBody: { description: "{tenant_name, business_type, slug?, full_name, email, password(min 10), tagline?, phone?, address?, hours?}" }, responses: { "201": { description: User + set-cookie }, "409": { description: email/slug existe } } } }
   /auth/login: { post: { summary: Login (rate limit 5/min), requestBody: { description: "{email,password}" }, responses: { "200": { description: User + cookies at/rt/csrf }, "401": {}, "429": {} } } }
   /auth/refresh: { post: { summary: Rota refresh (reuso revoca familia), responses: { "204": {}, "401": {} } } }
   /auth/logout: { post: { summary: Revoca y limpia cookies, responses: { "204": {} } } }
   /auth/me: { get: { summary: Usuario actual, responses: { "200": { description: User } } } }
+  /tenant:
+    get: { summary: Perfil y configuración de la tienda del usuario, responses: { "200": { description: Tenant } } }
+    patch: { summary: Actualiza perfil, horarios, envío y estado open/listed (owner/admin/manager), responses: { "200": { description: Tenant } } }
+  /users:
+    get: { summary: Lista empleados del tenant (owner/admin/manager), responses: { "200": { description: "{data:StaffUser[]}" } } }
+    post: { summary: Da de alta empleado (owner/admin), responses: { "201": { description: StaffUser }, "403": {}, "409": {} } }
+  /users/{id}:
+    patch: { summary: Actualiza nombre/rol/activo/password de empleado (owner/admin), responses: { "200": { description: StaffUser }, "403": {}, "404": {} } }
   /categories:
     get: { summary: Lista (sin paginar; ≤200), responses: { "200": { description: "{data:Category[]}" } } }
     post: { summary: Crea (owner/admin/manager), responses: { "201": {} } }
+  /categories/{id}:
+    patch: { summary: Actualiza nombre/descripción/posición/activo (owner/admin/manager), responses: { "200": {}, "404": {} } }
+    delete: { summary: Elimina categoría (productos quedan sin categoría; owner/admin/manager), responses: { "204": {}, "404": {} } }
   /products:
-    get: { summary: Lista paginada, parameters: [{ name: cursor, in: query }, { name: limit, in: query }, { name: q, in: query }, { name: category_id, in: query }, { name: active, in: query }], responses: { "200": { description: "{data:Product[],page}" } } }
+    get: { summary: Lista paginada, parameters: [{ name: cursor, in: query }, { name: limit, in: query }, { name: q, in: query }, { name: category_id, in: query }, { name: active, in: query }, { name: stock_state, in: query, description: "low|out|ok" }], responses: { "200": { description: "{data:Product[],page}" } } }
     post: { summary: Crea (owner/admin/manager), responses: { "201": {} } }
   /products/{id}:
     get: { responses: { "200": {}, "404": {} } }
@@ -56,17 +68,19 @@ paths:
   /products/{id}/stock-adjustments: { post: { summary: "{qty_delta, reason(purchase|adjustment|return), note}; 409 si queda negativo", responses: { "201": {}, "409": {} } } }
   /sync/products: { get: { summary: "Delta por (updated_at,id). ?since=<cursor opaco>&limit. Incluye borrados lógicos. {data, page:{next_cursor,has_more,limit}, server_time}", responses: { "200": {} } } }
   /orders:
-    get: { summary: "Paginada ?status&cursor&limit (más recientes primero)", responses: { "200": {} } }
-    post: { summary: "Header Idempotency-Key obligatorio. Repetir la key devuelve la misma orden (200 en repetición, 201 en creación). Precios los fija el servidor.", responses: { "201": {}, "200": {}, "409": { description: insufficient_stock } } }
+    get: { summary: "Paginada ?status&q&cursor&limit (más recientes primero) + counts por estado", responses: { "200": {} } }
+    post: { summary: "Header Idempotency-Key obligatorio. Repetir la key devuelve la misma orden (200 en repetición, 201 en creación). Precios y envío los fija el servidor.", responses: { "201": {}, "200": {}, "409": { description: insufficient_stock } } }
   /orders/{id}: { get: { responses: { "200": {}, "404": {} } } }
   /orders/{id}/status: { patch: { summary: "{status}", responses: { "200": {} } } }
   /orders/{id}/cancel: { post: { responses: { "200": {} } } }
-  /reports/summary: { get: { summary: "?from&to (owner/admin/manager)", responses: { "200": { description: "{orders_count,revenue_cents,avg_ticket_cents,top_products[]}" } } } }
+  /reports/summary: { get: { summary: "?from&to (staff: montos financieros omitidos para cashier)", responses: { "200": { description: "{orders_count,revenue_cents?,avg_ticket_cents?,items_sold,counts,low_stock_count,out_of_stock_count,estimated_wait_minutes,series[],top_products[]}" } } } }
   /ai/chat: { post: { summary: "Staff. {message, conversation_id?} -> {conversation_id, reply}", responses: { "200": {} } } }
-  /public/stores/{slug}: { get: { summary: Datos públicos de la tienda, responses: { "200": {}, "404": {} } } }
+  /public/stores: { get: { summary: "Directorio paginado ?cursor&limit&q&business_type de tiendas públicas", responses: { "200": { description: "{data:PublicStoreSummary[],page}" } } } }
+  /public/stores/{slug}: { get: { summary: Datos públicos de la tienda (perfil, espera estimada, conteo productos), responses: { "200": {}, "404": {} } } }
   /public/stores/{slug}/categories: { get: { responses: { "200": {} } } }
   /public/stores/{slug}/products: { get: { summary: "Paginada ?cursor&limit&q&category_id; solo activos", responses: { "200": {} } } }
-  /public/stores/{slug}/orders: { post: { summary: "Canal web, Idempotency-Key obligatorio, rate limited, Origin permitido", responses: { "201": {}, "200": {} } } }
+  /public/stores/{slug}/orders: { post: { summary: "Canal web|concierge, Idempotency-Key obligatorio, rate limited, Origin permitido", responses: { "201": {}, "200": {}, "409": { description: store_closed / insufficient_stock } } } }
+  /public/stores/{slug}/orders/lookup: { get: { summary: "Consulta segura ?number&phone (rate limit 20/min)", responses: { "200": {}, "404": {} } } }
   /public/stores/{slug}/ai/chat: { post: { summary: "Rate limit 20/min. {message, conversation_id?}", responses: { "200": {}, "429": {} } } }
   /webhooks/whatsapp:
     get: { summary: "Verificación Meta (hub.mode, hub.verify_token, hub.challenge)", responses: { "200": {}, "403": {} } }
