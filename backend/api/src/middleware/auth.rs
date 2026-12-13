@@ -4,8 +4,10 @@ use axum::http::Request;
 use axum::middleware::Next;
 use axum::response::Response;
 use axum_extra::extract::CookieJar;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
+use crate::entities::user;
 use crate::error::AppError;
 use crate::security::jwt::{decode_access_token, Role};
 use crate::state::AppState;
@@ -54,8 +56,21 @@ pub async fn require_auth_middleware(
     next: Next,
 ) -> Result<Response, AppError> {
     let jar = CookieJar::from_headers(req.headers());
-    let user = extract_auth_user(&jar, &state.config.jwt_secret)?;
-    req.extensions_mut().insert(user);
+    let auth_user = extract_auth_user(&jar, &state.config.jwt_secret)?;
+
+    let active = user::Entity::find()
+        .filter(user::Column::Id.eq(auth_user.user_id))
+        .filter(user::Column::TenantId.eq(auth_user.tenant_id))
+        .filter(user::Column::IsActive.eq(true))
+        .one(&state.db)
+        .await?
+        .is_some();
+
+    if !active {
+        return Err(AppError::Unauthorized("Account inactive".to_string()));
+    }
+
+    req.extensions_mut().insert(auth_user);
     Ok(next.run(req).await)
 }
 

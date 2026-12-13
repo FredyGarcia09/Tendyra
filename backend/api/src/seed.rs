@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -11,8 +11,36 @@ use crate::error::AppError;
 use crate::modules::auth::repo as auth_repo;
 use crate::modules::categories::repo as cat_repo;
 use crate::modules::products::repo as prod_repo;
+use crate::modules::tenants::dto::StoreProfileSettings;
 use crate::security::jwt::Role;
 use crate::security::password::hash_password;
+
+fn demo_store_profile() -> StoreProfileSettings {
+    StoreProfileSettings {
+        short_name: Some("El Rojo".to_string()),
+        tagline: Some("Tacos al pastor, suadero y aguas frescas al momento".to_string()),
+        description: Some(
+            "Taquería tradicional en la Roma con trompo al carbón, tortillas hechas a mano y salsas de la casa."
+                .to_string(),
+        ),
+        address: Some("Av. Álvaro Obregón 142, Roma Norte, CDMX".to_string()),
+        phone: Some("55 4123 8910".to_string()),
+        hours: Some("Lun–Dom 13:00 – 23:30".to_string()),
+        monogram: Some("ER".to_string()),
+        highlights: Some(vec![
+            "Trompo al carbón".to_string(),
+            "Envío local".to_string(),
+            "Salsas caseras".to_string(),
+        ]),
+        menu_lead: Some("Elige tus tacos, gringas o bebidas recién hechos.".to_string()),
+        prep_base_minutes: Some(15),
+        prep_minutes_per_order: Some(4),
+        delivery_enabled: Some(true),
+        pickup_enabled: Some(true),
+        delivery_fee_cents: Some(2500),
+        free_delivery_threshold_cents: Some(25000),
+    }
+}
 
 struct SeedCategory {
     slug: &'static str,
@@ -521,6 +549,9 @@ pub async fn run_seed(db: &DatabaseConnection, config: &Config) -> Result<(), Ap
         .one(db)
         .await?;
 
+    let demo_profile = demo_store_profile();
+    let demo_settings_json = serde_json::to_value(&demo_profile).map_err(|_| AppError::Internal)?;
+
     let (tenant_id, owner_id) = match existing_tenant {
         Some(t) => {
             let existing_owner = user::Entity::find()
@@ -554,12 +585,29 @@ pub async fn run_seed(db: &DatabaseConnection, config: &Config) -> Result<(), Ap
                     uid
                 }
             };
-            (t.id, oid)
+
+            let tid = t.id;
+            let current_profile = StoreProfileSettings::from_json(&t.settings);
+            if current_profile.tagline.is_none() || current_profile.short_name.is_none() {
+                let merged = demo_profile.merge_into_json(t.settings.clone())?;
+                with_actor_txn(db, Some(oid), move |txn| {
+                    Box::pin(async move {
+                        let mut am: tenant::ActiveModel = t.into();
+                        am.settings = Set(merged);
+                        am.update(txn).await?;
+                        Ok(())
+                    })
+                })
+                .await?;
+                tracing::info!(tenant_id = %tid, "enriched demo tenant settings");
+            }
+
+            (tid, oid)
         }
         None => {
             let tid = Uuid::now_v7();
             let uid = Uuid::now_v7();
-            let hash = password_hash;
+            let hash = password_hash.clone();
             with_actor_txn(db, Some(uid), move |txn| {
                 Box::pin(async move {
                     auth_repo::insert_tenant(
@@ -569,6 +617,7 @@ pub async fn run_seed(db: &DatabaseConnection, config: &Config) -> Result<(), Ap
                             slug: "demo".to_string(),
                             name: "Tacos El Rojo".to_string(),
                             business_type: "food".to_string(),
+                            settings: demo_settings_json,
                         },
                     )
                     .await?;
@@ -592,6 +641,34 @@ pub async fn run_seed(db: &DatabaseConnection, config: &Config) -> Result<(), Ap
         }
     };
 
+    // Idempotent cashier user
+    let existing_cashier = user::Entity::find()
+        .filter(user::Column::Email.eq("cajero@tendyra.dev"))
+        .one(db)
+        .await?;
+    if existing_cashier.is_none() {
+        let cashier_id = Uuid::now_v7();
+        let hash = password_hash;
+        with_actor_txn(db, Some(owner_id), move |txn| {
+            Box::pin(async move {
+                auth_repo::insert_user(
+                    txn,
+                    auth_repo::NewUser {
+                        id: cashier_id,
+                        tenant_id,
+                        email: "cajero@tendyra.dev".to_string(),
+                        password_hash: hash,
+                        full_name: "Lucía Morales".to_string(),
+                        role: Role::Cashier.as_str().to_string(),
+                    },
+                )
+                .await?;
+                Ok(())
+            })
+        })
+        .await?;
+    }
+
     // Idempotent categories
     let existing_cats = cat_repo::list_by_tenant(db, tenant_id).await?;
     let mut cat_map: HashMap<String, Uuid> =
@@ -605,7 +682,19 @@ pub async fn run_seed(db: &DatabaseConnection, config: &Config) -> Result<(), Ap
             let pos = c.position;
             with_actor_txn(db, Some(owner_id), move |txn| {
                 Box::pin(async move {
-                    cat_repo::insert(txn, cid, tenant_id, name, slug, pos, true).await
+                    cat_repo::insert(
+                        txn,
+                        cat_repo::NewCategory {
+                            id: cid,
+                            tenant_id,
+                            name,
+                            slug,
+                            description: None,
+                            position: pos,
+                            is_active: true,
+                        },
+                    )
+                    .await
                 })
             })
             .await?;

@@ -11,10 +11,18 @@ use crate::pagination::PagedResponse;
 use crate::state::AppState;
 
 use super::dto::{
-    PublicCategoriesResponse, PublicOrderRequest, PublicProductDto, PublicProductsQuery,
-    PublicStoreDto,
+    PublicCategoriesResponse, PublicOrderLookupDto, PublicOrderLookupQuery, PublicOrderRequest,
+    PublicProductDto, PublicProductsQuery, PublicStoreDto, PublicStoresQuery,
 };
 use super::service;
+
+pub async fn list_stores(
+    State(state): State<AppState>,
+    Query(query): Query<PublicStoresQuery>,
+) -> Result<Json<PagedResponse<PublicStoreDto>>, AppError> {
+    let resp = service::list_stores(&state.db, query).await?;
+    Ok(Json(resp))
+}
 
 pub async fn get_store(
     State(state): State<AppState>,
@@ -61,4 +69,13 @@ pub async fn create_order(
         StatusCode::OK
     };
     Ok((status, Json(order)))
+}
+
+pub async fn lookup_order(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(query): Query<PublicOrderLookupQuery>,
+) -> Result<Json<PublicOrderLookupDto>, AppError> {
+    let found = service::lookup_order(&state.db, &slug, query).await?;
+    Ok(Json(found))
 }

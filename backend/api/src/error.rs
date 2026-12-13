@@ -48,6 +48,14 @@ impl AppError {
         }
     }
 
+    pub fn store_closed() -> Self {
+        Self::Conflict {
+            code: "store_closed",
+            title: "Store closed",
+            detail: "This store is not accepting orders right now".to_string(),
+        }
+    }
+
     pub fn conflict(detail: impl Into<String>) -> Self {
         Self::Conflict {
             code: "conflict",

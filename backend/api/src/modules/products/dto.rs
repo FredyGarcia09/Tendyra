@@ -25,6 +25,7 @@ pub struct ListProductsQuery {
     pub q: Option<String>,
     pub category_id: Option<Uuid>,
     pub active: Option<bool>,
+    pub stock_state: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate)]

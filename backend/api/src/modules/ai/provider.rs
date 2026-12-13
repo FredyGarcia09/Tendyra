@@ -17,6 +17,31 @@ pub struct CatalogItemContext {
 }
 
 #[derive(Debug, Clone)]
+pub struct StoreContext {
+    pub is_open: bool,
+    pub hours: Option<String>,
+    pub address: Option<String>,
+    pub phone: Option<String>,
+    pub delivery_enabled: bool,
+    pub pickup_enabled: bool,
+    pub delivery_fee_cents: i64,
+    pub free_delivery_threshold_cents: Option<i64>,
+    pub estimated_wait_minutes: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct OperationalPulse {
+    pub pending_count: i64,
+    pub confirmed_count: i64,
+    pub preparing_count: i64,
+    pub ready_count: i64,
+    pub low_stock_count: i64,
+    pub out_of_stock_count: i64,
+    pub orders_count: i64,
+    pub revenue_cents: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
 pub struct LlmMessage {
     pub role: String,
     pub content: String,
@@ -27,6 +52,8 @@ pub struct LlmRequest<'a> {
     pub store_name: &'a str,
     pub currency: &'a str,
     pub system_prompt: &'a str,
+    pub store_context: &'a StoreContext,
+    pub staff_pulse: Option<&'a OperationalPulse>,
     pub catalog_items: &'a [CatalogItemContext],
     pub matched_query: bool,
     pub history: &'a [LlmMessage],
@@ -74,6 +101,62 @@ pub fn format_price(price_cents: i64, currency: &str) -> String {
     format!("${whole}.{cents:02} {currency}")
 }
 
+fn format_store_details(ctx: &StoreContext, currency: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let open_label = if ctx.is_open { "Abierta" } else { "Cerrada" };
+    lines.push(format!(
+        "Estado: {open_label} | Espera estimada: ~{} min",
+        ctx.estimated_wait_minutes
+    ));
+    if let Some(ref hours) = ctx.hours {
+        lines.push(format!("Horario: {hours}"));
+    }
+    if let Some(ref address) = ctx.address {
+        lines.push(format!("Dirección: {address}"));
+    }
+    if let Some(ref phone) = ctx.phone {
+        lines.push(format!("Teléfono: {phone}"));
+    }
+    let delivery_line = if ctx.delivery_enabled {
+        let fee = if ctx.delivery_fee_cents == 0 {
+            "gratis".to_string()
+        } else {
+            format_price(ctx.delivery_fee_cents, currency)
+        };
+        match ctx.free_delivery_threshold_cents {
+            Some(threshold) => format!(
+                "Envío a domicilio: disponible ({fee}, gratis desde {})",
+                format_price(threshold, currency)
+            ),
+            None => format!("Envío a domicilio: disponible ({fee})"),
+        }
+    } else {
+        "Envío a domicilio: no disponible".to_string()
+    };
+    lines.push(delivery_line);
+    lines
+}
+
+fn format_staff_pulse(pulse: &OperationalPulse, currency: &str) -> String {
+    let mut parts = vec![format!(
+        "Pulso operativo: {} pendientes, {} confirmadas, {} en preparación, {} listas | {} órdenes totales | Stock bajo: {}, agotados: {}",
+        pulse.pending_count,
+        pulse.confirmed_count,
+        pulse.preparing_count,
+        pulse.ready_count,
+        pulse.orders_count,
+        pulse.low_stock_count,
+        pulse.out_of_stock_count,
+    )];
+    if let Some(rev) = pulse.revenue_cents {
+        parts.push(format!(
+            "Ingresos acumulados: {}",
+            format_price(rev, currency)
+        ));
+    }
+    parts.join(" | ")
+}
+
 pub struct MockProvider;
 
 impl LlmProvider for MockProvider {
@@ -82,52 +165,142 @@ impl LlmProvider for MockProvider {
         req: LlmRequest<'a>,
     ) -> Pin<Box<dyn Future<Output = Result<LlmReply, AppError>> + Send + 'a>> {
         Box::pin(async move {
-            let content = if req.catalog_items.is_empty() {
-                format!(
-                    "Hola, soy el Concierge de {}. Por el momento no tenemos productos activos registrados en el catálogo.",
-                    req.store_name
-                )
-            } else {
-                let header = if req.matched_query {
-                    format!(
-                        "Hola, soy el Concierge de {}. Encontré estas opciones en nuestro catálogo:",
+            let q = req.user_message.to_lowercase();
+            let asks_store_info = [
+                "horario",
+                "hora",
+                "abierto",
+                "abierta",
+                "cerrado",
+                "cerrada",
+                "direccion",
+                "dirección",
+                "ubicacion",
+                "ubicación",
+                "donde",
+                "dónde",
+                "telefono",
+                "teléfono",
+                "envio",
+                "envío",
+                "domicilio",
+                "entrega",
+                "espera",
+                "tiempo",
+                "tarda",
+            ]
+            .iter()
+            .any(|kw| q.contains(kw));
+
+            let asks_ops = [
+                "pulso",
+                "operacion",
+                "operación",
+                "orden",
+                "órden",
+                "pendiente",
+                "cola",
+                "stock",
+                "inventario",
+                "agotado",
+                "venta",
+                "ingreso",
+                "resumen",
+                "hoy",
+                "estado",
+            ]
+            .iter()
+            .any(|kw| q.contains(kw));
+
+            let mut sections = Vec::new();
+
+            if let Some(pulse) = req.staff_pulse {
+                if asks_ops || !req.matched_query {
+                    sections.push(format!(
+                        "Hola, soy el Concierge operativo de {}.\n{}",
+                        req.store_name,
+                        format_staff_pulse(pulse, req.currency)
+                    ));
+                    if pulse.revenue_cents.is_none()
+                        && (q.contains("venta") || q.contains("ingreso") || q.contains("dinero"))
+                    {
+                        sections.push(
+                            "Nota: los montos financieros están restringidos para tu rol; solo se muestran conteos operativos."
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+
+            if asks_store_info {
+                let details = format_store_details(req.store_context, req.currency).join("\n");
+                if sections.is_empty() {
+                    sections.push(format!(
+                        "Hola, soy el Concierge de {}. Aquí tienes la información de nuestra tienda:\n{details}",
                         req.store_name
-                    )
+                    ));
                 } else {
-                    format!(
-                        "Hola, soy el Concierge de {}. Con gusto te ayudo. Aquí tienes algunos productos disponibles de nuestra tienda:",
-                        req.store_name
-                    )
-                };
+                    sections.push(details);
+                }
+            }
 
-                let lines: Vec<String> = req
-                    .catalog_items
-                    .iter()
-                    .take(5)
-                    .map(|item| {
-                        let price = format_price(item.price_cents, req.currency);
-                        let avail = if item.in_stock {
-                            "Disponible"
-                        } else {
-                            "Agotado"
-                        };
-                        match item.description.as_deref() {
-                            Some(desc) if !desc.is_empty() => {
-                                format!("- {} ({}) — {} — {}", item.name, price, avail, desc)
+            let include_catalog = req.matched_query || (!asks_store_info && !asks_ops);
+            if include_catalog {
+                if req.catalog_items.is_empty() {
+                    if sections.is_empty() {
+                        sections.push(format!(
+                            "Hola, soy el Concierge de {}. Por el momento no tenemos productos activos registrados en el catálogo.",
+                            req.store_name
+                        ));
+                    }
+                } else {
+                    let header = if !sections.is_empty() {
+                        "Productos disponibles:".to_string()
+                    } else if req.matched_query {
+                        format!(
+                            "Hola, soy el Concierge de {}. Encontré estas opciones en nuestro catálogo:",
+                            req.store_name
+                        )
+                    } else {
+                        format!(
+                            "Hola, soy el Concierge de {} (espera estimada ~{} min). Con gusto te ayudo. Aquí tienes algunos productos disponibles:",
+                            req.store_name, req.store_context.estimated_wait_minutes
+                        )
+                    };
+
+                    let lines: Vec<String> = req
+                        .catalog_items
+                        .iter()
+                        .take(5)
+                        .map(|item| {
+                            let price = format_price(item.price_cents, req.currency);
+                            let avail = if item.in_stock {
+                                "Disponible"
+                            } else {
+                                "Agotado"
+                            };
+                            match item.description.as_deref() {
+                                Some(desc) if !desc.is_empty() => {
+                                    format!("- {} ({}) — {} — {}", item.name, price, avail, desc)
+                                }
+                                _ => format!("- {} ({}) — {}", item.name, price, avail),
                             }
-                            _ => format!("- {} ({}) — {}", item.name, price, avail),
-                        }
-                    })
-                    .collect();
+                        })
+                        .collect();
 
-                format!(
-                    "{header}\n{}\n¿Te gustaría más detalles sobre alguno?",
-                    lines.join("\n")
-                )
-            };
+                    sections.push(format!("{header}\n{}", lines.join("\n")));
+                }
+            }
+
+            if sections.is_empty() {
+                sections.push(format!(
+                    "Hola, soy el Concierge de {}. ¿En qué te puedo ayudar hoy?",
+                    req.store_name
+                ));
+            }
 
             Ok(LlmReply {
-                content,
+                content: sections.join("\n\n"),
                 tokens_in: None,
                 tokens_out: None,
             })
@@ -264,20 +437,38 @@ impl LlmProvider for OpenAiCompatibleProvider {
 mod tests {
     use super::*;
 
+    fn sample_store_ctx() -> StoreContext {
+        StoreContext {
+            is_open: true,
+            hours: Some("Lun-Dom 13:00 - 23:30".to_string()),
+            address: Some("Av. Obregón 142, Roma Norte".to_string()),
+            phone: Some("55 4123 8910".to_string()),
+            delivery_enabled: true,
+            pickup_enabled: true,
+            delivery_fee_cents: 2500,
+            free_delivery_threshold_cents: Some(25000),
+            estimated_wait_minutes: 19,
+        }
+    }
+
     #[tokio::test]
-    async fn mock_provider_uses_real_catalog_items() {
+    async fn mock_provider_uses_real_catalog_and_store_profile() {
         let provider = MockProvider;
+        let ctx = sample_store_ctx();
         let items = vec![CatalogItemContext {
             name: "Taco al Pastor".to_string(),
             price_cents: 2500,
             in_stock: true,
             description: Some("Con piña".to_string()),
         }];
+
         let reply = provider
             .complete(LlmRequest {
                 store_name: "Tacos El Rojo",
                 currency: "MXN",
                 system_prompt: "sys",
+                store_context: &ctx,
+                staff_pulse: None,
                 catalog_items: &items,
                 matched_query: true,
                 history: &[],
@@ -286,9 +477,84 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(reply.content.contains("Concierge"));
-        assert!(reply.content.contains("Tacos El Rojo"));
         assert!(reply.content.contains("Taco al Pastor"));
         assert!(reply.content.contains("$25.00 MXN"));
+
+        let info_reply = provider
+            .complete(LlmRequest {
+                store_name: "Tacos El Rojo",
+                currency: "MXN",
+                system_prompt: "sys",
+                store_context: &ctx,
+                staff_pulse: None,
+                catalog_items: &items,
+                matched_query: false,
+                history: &[],
+                user_message: "Cuál es el horario, dirección y costo de envío?",
+            })
+            .await
+            .unwrap();
+
+        assert!(info_reply.content.contains("Lun-Dom 13:00 - 23:30"));
+        assert!(info_reply.content.contains("Av. Obregón 142"));
+        assert!(info_reply.content.contains("$25.00 MXN"));
+        assert!(info_reply.content.contains("~19 min"));
+    }
+
+    #[tokio::test]
+    async fn staff_pulse_hides_revenue_from_cashier() {
+        let provider = MockProvider;
+        let ctx = sample_store_ctx();
+        let cashier_pulse = OperationalPulse {
+            pending_count: 3,
+            confirmed_count: 1,
+            preparing_count: 2,
+            ready_count: 1,
+            low_stock_count: 4,
+            out_of_stock_count: 1,
+            orders_count: 18,
+            revenue_cents: None,
+        };
+
+        let reply = provider
+            .complete(LlmRequest {
+                store_name: "Tacos El Rojo",
+                currency: "MXN",
+                system_prompt: "sys",
+                store_context: &ctx,
+                staff_pulse: Some(&cashier_pulse),
+                catalog_items: &[],
+                matched_query: false,
+                history: &[],
+                user_message: "Dame el resumen de ventas e ingresos de hoy",
+            })
+            .await
+            .unwrap();
+
+        assert!(reply.content.contains("3 pendientes"));
+        assert!(reply.content.contains("Stock bajo: 4"));
+        assert!(!reply.content.contains("Ingresos acumulados"));
+        assert!(!reply.content.contains('$'));
+
+        let owner_pulse = OperationalPulse {
+            revenue_cents: Some(150_000),
+            ..cashier_pulse
+        };
+        let owner_reply = provider
+            .complete(LlmRequest {
+                store_name: "Tacos El Rojo",
+                currency: "MXN",
+                system_prompt: "sys",
+                store_context: &ctx,
+                staff_pulse: Some(&owner_pulse),
+                catalog_items: &[],
+                matched_query: false,
+                history: &[],
+                user_message: "Dame el resumen de ventas de hoy",
+            })
+            .await
+            .unwrap();
+
+        assert!(owner_reply.content.contains("$1500.00 MXN"));
     }
 }

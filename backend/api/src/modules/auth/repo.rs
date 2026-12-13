@@ -11,6 +11,7 @@ pub struct NewTenant {
     pub slug: String,
     pub name: String,
     pub business_type: String,
+    pub settings: serde_json::Value,
 }
 
 pub struct NewUser {
@@ -41,6 +42,7 @@ pub async fn insert_tenant<C: ConnectionTrait>(
         slug: Set(input.slug),
         name: Set(input.name),
         business_type: Set(input.business_type),
+        settings: Set(input.settings),
         ..Default::default()
     };
     Ok(model.insert(conn).await?)
