@@ -28,6 +28,19 @@ export const productFormSchema = z.object({
     .trim()
     .refine((v) => /^\d+$/.test(v) && Number(v) >= 0, "Debe ser un entero mayor o igual a 0"),
   is_active: z.boolean(),
+  unit_label: z.string().trim().max(60, "Máximo 60 caracteres").optional(),
+  ingredients: z.string().max(500, "Máximo 500 caracteres").optional(),
+  tags: z.string().max(300, "Máximo 300 caracteres").optional(),
+  specs: z.string().max(500, "Máximo 500 caracteres").optional(),
+  prep_minutes: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === "" || (/^\d+$/.test(v) && Number(v) >= 1),
+      "Debe ser un entero mayor o igual a 1",
+    )
+    .optional(),
+  featured: z.boolean().optional(),
 });
 
 export type ProductFormValues = z.infer<typeof productFormSchema>;

@@ -3,17 +3,26 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { Button, Dialog, Drawer, Input, toast } from "@/design/components/ui";
+import { Button, Dialog, Drawer, Input, Select, Textarea, toast } from "@/design/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { parseMoneyToCents } from "@/lib/money";
 import { pullProducts } from "@/lib/sync";
 import { productFormSchema, type ProductFormValues } from "./schemas";
-import type { Category, Product, ProductPayload } from "./types";
+import { readRichAttributes, type Category, type Product, type ProductPayload } from "./types";
 
 interface AttrRow {
   key: string;
   value: string;
 }
+
+const RESERVED_ATTR_KEYS = new Set([
+  "unit_label",
+  "ingredients",
+  "tags",
+  "specs",
+  "prep_minutes",
+  "featured",
+]);
 
 export interface ProductDrawerProps {
   open: boolean;
@@ -29,12 +38,22 @@ function centsToInput(cents: number | null | undefined): string {
   return (cents / 100).toFixed(2);
 }
 
+function splitList(value: string | undefined): string[] {
+  if (!value) return [];
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 function attrsToRows(attrs: Record<string, unknown> | undefined): AttrRow[] {
   if (!attrs) return [];
-  return Object.entries(attrs).map(([key, val]) => ({
-    key,
-    value: typeof val === "string" ? val : JSON.stringify(val),
-  }));
+  return Object.entries(attrs)
+    .filter(([key]) => !RESERVED_ATTR_KEYS.has(key))
+    .map(([key, val]) => ({
+      key,
+      value: typeof val === "string" ? val : JSON.stringify(val),
+    }));
 }
 
 export function ProductDrawer({
@@ -81,6 +100,7 @@ function ProductForm({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const isEdit = Boolean(product);
+  const richAttrs = readRichAttributes(product?.attributes);
 
   const {
     register,
@@ -100,6 +120,12 @@ function ProductForm({
           track_stock: product.track_stock,
           low_stock_threshold: String(product.low_stock_threshold),
           is_active: product.is_active,
+          unit_label: richAttrs.unitLabel || "Pieza",
+          ingredients: richAttrs.ingredients.join(", "),
+          tags: richAttrs.tags.join(", "),
+          specs: richAttrs.specs.join(", "),
+          prep_minutes: richAttrs.prepMinutes ? String(richAttrs.prepMinutes) : "",
+          featured: richAttrs.featured,
         }
       : {
           sku: "",
@@ -111,6 +137,12 @@ function ProductForm({
           track_stock: true,
           low_stock_threshold: "5",
           is_active: true,
+          unit_label: "Pieza",
+          ingredients: "",
+          tags: "",
+          specs: "",
+          prep_minutes: "5",
+          featured: false,
         },
   });
 
@@ -128,8 +160,20 @@ function ProductForm({
       const attributes: Record<string, unknown> = {};
       for (const row of attrRows) {
         const k = row.key.trim();
-        if (k) attributes[k] = row.value.trim();
+        if (k && !RESERVED_ATTR_KEYS.has(k)) attributes[k] = row.value.trim();
       }
+      const unitLabel = values.unit_label?.trim();
+      if (unitLabel) attributes.unit_label = unitLabel;
+      const ingredients = splitList(values.ingredients);
+      if (ingredients.length > 0) attributes.ingredients = ingredients;
+      const tags = splitList(values.tags);
+      if (tags.length > 0) attributes.tags = tags;
+      const specs = splitList(values.specs);
+      if (specs.length > 0) attributes.specs = specs;
+      const prepRaw = values.prep_minutes?.trim();
+      if (prepRaw) attributes.prep_minutes = Math.max(1, Math.floor(Number(prepRaw)));
+      if (values.featured) attributes.featured = true;
+
       const payload: ProductPayload = {
         sku: values.sku.trim(),
         name: values.name.trim(),
@@ -148,7 +192,10 @@ function ProductForm({
       return api.post<Product>("/products", payload);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports", "summary", "inventory"] }),
+      ]);
       void pullProducts().catch(() => undefined);
       toast.success(isEdit ? "Producto actualizado" : "Producto creado");
       onClose();
@@ -169,7 +216,10 @@ function ProductForm({
     },
     onSuccess: async () => {
       setConfirmDeleteOpen(false);
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports", "summary", "inventory"] }),
+      ]);
       void pullProducts().catch(() => undefined);
       toast.success("Producto archivado");
       onClose();
@@ -209,50 +259,73 @@ function ProductForm({
           {...register("name")}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <label htmlFor="product-category" className="text-sm text-muted">
-              Categoría
-            </label>
-            <button
-              type="button"
-              onClick={onOpenNewCategory}
-              className="text-xs font-medium text-accent hover:underline"
-            >
-              + Nueva categoría
-            </button>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="product-category" className="text-sm text-muted">
+                Categoría
+              </label>
+              <button
+                type="button"
+                onClick={onOpenNewCategory}
+                className="text-xs font-medium text-accent hover:underline"
+              >
+                + Nueva categoría
+              </button>
+            </div>
+            <Select id="product-category" {...register("category_id")}>
+              <option value="">Sin categoría</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
           </div>
-          <select
-            id="product-category"
-            className="min-h-11 rounded-md border border-line bg-surface px-3 text-fg focus:border-accent"
-            {...register("category_id")}
-          >
-            <option value="">Sin categoría</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+
+          <Input
+            label="Presentación"
+            placeholder="Pizza 32 cm"
+            hint="Se muestra junto al precio."
+            error={errors.unit_label?.message}
+            {...register("unit_label")}
+          />
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="product-desc" className="text-sm text-muted">
-            Descripción (opcional)
-          </label>
-          <textarea
-            id="product-desc"
-            rows={2}
-            placeholder="Notas del producto…"
-            className="rounded-md border border-line bg-surface p-3 text-sm text-fg placeholder:text-muted/60 focus:border-accent"
-            {...register("description")}
-          />
-          {errors.description?.message ? (
-            <p className="text-xs text-accent">{errors.description.message}</p>
-          ) : null}
-        </div>
+        <Textarea
+          label="Descripción (opcional)"
+          rows={2}
+          placeholder="San Marzano, mozzarella y albahaca fresca."
+          error={errors.description?.message}
+          {...register("description")}
+        />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="Ingredientes o material"
+            placeholder="Tomate, mozzarella, albahaca"
+            hint="Sepáralos con comas."
+            error={errors.ingredients?.message}
+            {...register("ingredients")}
+          />
+          <Input
+            label="Etiquetas"
+            placeholder="Vegetariano, Favorito"
+            hint="Se muestran como distintivos."
+            error={errors.tags?.message}
+            {...register("tags")}
+          />
+        </div>
+
+        <Input
+          label="Detalles breves"
+          placeholder="Pizza 32 cm, Masa madre 48 h"
+          hint="Especificaciones separadas por comas."
+          error={errors.specs?.message}
+          {...register("specs")}
+        />
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Input
             label="Costo (MXN, opcional)"
             inputMode="decimal"
@@ -267,9 +340,18 @@ function ProductForm({
             error={errors.low_stock_threshold?.message}
             {...register("low_stock_threshold")}
           />
+          <Input
+            label="Preparación (min)"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            placeholder="5"
+            error={errors.prep_minutes?.message}
+            {...register("prep_minutes")}
+          />
         </div>
 
-        <div className="flex flex-wrap gap-4 rounded-md border border-line bg-surface-2 p-3">
+        <div className="space-y-1.5 rounded-md border border-line bg-surface-2 p-3">
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
             <input type="checkbox" className="size-4 accent-accent" {...register("track_stock")} />
             Controlar existencia
@@ -277,6 +359,10 @@ function ProductForm({
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
             <input type="checkbox" className="size-4 accent-accent" {...register("is_active")} />
             Producto activo
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
+            <input type="checkbox" className="size-4 accent-accent" {...register("featured")} />
+            Destacar en recomendaciones del Concierge
           </label>
         </div>
 

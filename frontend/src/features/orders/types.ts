@@ -1,3 +1,5 @@
+import type { Paged } from "@/lib/api";
+
 export type OrderStatus =
   | "pending"
   | "confirmed"
@@ -6,7 +8,11 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
-export type OrderChannel = "pos" | "web" | "whatsapp" | "voice" | "app";
+export type OrderChannel = "pos" | "web" | "concierge" | "whatsapp" | "voice" | "app";
+
+export type FulfillmentType = "pickup" | "delivery";
+
+export type PaymentMethod = "cash" | "card" | "transfer";
 
 export interface OrderItem {
   id?: string;
@@ -25,6 +31,11 @@ export interface Order {
   number: number;
   channel: OrderChannel | string;
   status: OrderStatus;
+  fulfillment_type?: FulfillmentType | string | null;
+  delivery_address?: string | null;
+  delivery_fee_cents?: number | null;
+  payment_method?: PaymentMethod | string | null;
+  estimated_minutes?: number | null;
   total_cents: number;
   subtotal_cents: number;
   customer_name?: string | null;
@@ -32,35 +43,40 @@ export interface Order {
   notes?: string | null;
   needs_review: boolean;
   placed_at: string;
+  confirmed_at?: string | null;
+  preparing_at?: string | null;
+  ready_at?: string | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
   items?: OrderItem[];
+}
+
+export type OrderStatusCounts = Partial<Record<OrderStatus, number>> & {
+  all?: number;
+  total?: number;
+};
+
+export interface OrdersPagedResponse extends Paged<Order> {
+  counts?: OrderStatusCounts;
 }
 
 export const ORDER_STATUS_OPTIONS: { value: "" | OrderStatus; label: string }[] = [
   { value: "", label: "Todas" },
-  { value: "pending", label: "Pendiente" },
-  { value: "confirmed", label: "Confirmada" },
-  { value: "preparing", label: "Preparando" },
-  { value: "ready", label: "Lista" },
-  { value: "completed", label: "Completada" },
-  { value: "cancelled", label: "Cancelada" },
+  { value: "pending", label: "Pendientes" },
+  { value: "confirmed", label: "Confirmadas" },
+  { value: "preparing", label: "En preparación" },
+  { value: "ready", label: "Listas" },
+  { value: "completed", label: "Completadas" },
+  { value: "cancelled", label: "Canceladas" },
 ];
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending: "Pendiente",
   confirmed: "Confirmada",
-  preparing: "Preparando",
+  preparing: "En preparación",
   ready: "Lista",
   completed: "Completada",
   cancelled: "Cancelada",
-};
-
-export const ORDER_STATUS_TONES: Record<OrderStatus, "neutral" | "accent" | "success" | "warning"> = {
-  pending: "warning",
-  confirmed: "neutral",
-  preparing: "neutral",
-  ready: "success",
-  completed: "success",
-  cancelled: "accent",
 };
 
 export const NEXT_ORDER_STATUS: Partial<Record<OrderStatus, { status: OrderStatus; label: string }>> = {
@@ -70,9 +86,21 @@ export const NEXT_ORDER_STATUS: Partial<Record<OrderStatus, { status: OrderStatu
   ready: { status: "completed", label: "Completar orden" },
 };
 
+export const FULFILLMENT_LABELS: Record<string, string> = {
+  pickup: "Para recoger",
+  delivery: "A domicilio",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: "Efectivo",
+  card: "Tarjeta",
+  transfer: "Transferencia",
+};
+
 export const CHANNEL_LABELS: Record<string, string> = {
-  pos: "POS",
-  web: "Web",
+  pos: "Mostrador",
+  web: "Catálogo web",
+  concierge: "Concierge",
   whatsapp: "WhatsApp",
   voice: "Voz",
   app: "App",

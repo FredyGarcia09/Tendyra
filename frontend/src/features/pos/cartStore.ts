@@ -1,12 +1,13 @@
 import { create } from "zustand";
 import type { LocalProduct } from "@/lib/db";
-import type { CartItem } from "./types";
+import type { CartItem, PaymentMethod } from "./types";
 
 interface PosCartState {
   items: CartItem[];
   customerName: string;
   customerPhone: string;
   orderNotes: string;
+  paymentMethod: PaymentMethod;
   addProduct: (product: LocalProduct) => void;
   increment: (productId: string) => void;
   decrement: (productId: string) => void;
@@ -15,6 +16,7 @@ interface PosCartState {
   setCustomerName: (value: string) => void;
   setCustomerPhone: (value: string) => void;
   setOrderNotes: (value: string) => void;
+  setPaymentMethod: (method: PaymentMethod) => void;
   clear: () => void;
 }
 
@@ -23,6 +25,7 @@ export const usePosCart = create<PosCartState>((set) => ({
   customerName: "",
   customerPhone: "",
   orderNotes: "",
+  paymentMethod: "cash",
 
   addProduct: (product) =>
     set((state) => {
@@ -80,6 +83,7 @@ export const usePosCart = create<PosCartState>((set) => ({
   setCustomerName: (customerName) => set({ customerName }),
   setCustomerPhone: (customerPhone) => set({ customerPhone }),
   setOrderNotes: (orderNotes) => set({ orderNotes }),
+  setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
 
   clear: () =>
     set({
@@ -87,5 +91,6 @@ export const usePosCart = create<PosCartState>((set) => ({
       customerName: "",
       customerPhone: "",
       orderNotes: "",
+      paymentMethod: "cash",
     }),
 }));

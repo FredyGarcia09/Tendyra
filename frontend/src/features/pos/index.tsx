@@ -1,18 +1,61 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Minus, Plus, Search, ShoppingBag, Trash2 } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Banknote,
+  CreditCard,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  Trash2,
+} from "lucide-react";
 import { Badge, Button, Card, Drawer, Input, toast } from "@/design/components/ui";
+import { cn } from "@/design/cn";
 import { ApiError, NetworkError, api } from "@/lib/api";
 import { db, type LocalCategory, type LocalProduct } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
-import { enqueueOrder, type OrderPayload } from "@/lib/outbox";
+import { enqueueOrder } from "@/lib/outbox";
 import { syncNow } from "@/lib/sync";
 import { usePosCart } from "./cartStore";
 import { SyncStatusBar } from "./SyncStatusBar";
 import { TicketModal } from "./TicketModal";
-import type { ServerOrder, TicketReceipt } from "./types";
+import {
+  PAYMENT_METHOD_LABELS,
+  type PaymentMethod,
+  type PosOrderPayload,
+  type ServerOrder,
+  type TicketReceipt,
+} from "./types";
 
 const PAGE_SIZE = 12;
+
+const PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "transfer"];
+
+const PAYMENT_ICONS: Record<PaymentMethod, typeof Banknote> = {
+  cash: Banknote,
+  card: CreditCard,
+  transfer: ArrowLeftRight,
+};
+
+function normalizePaymentMethod(value: string | null | undefined, fallback: PaymentMethod): PaymentMethod {
+  if (value === "cash" || value === "card" || value === "transfer") return value;
+  return fallback;
+}
+
+function readUnitLabel(attributes: Record<string, unknown> | undefined): string | null {
+  const val = attributes?.unit_label;
+  return typeof val === "string" && val.trim() ? val.trim() : null;
+}
+
+function productSearchText(p: LocalProduct): string {
+  const attrs = p.attributes ?? {};
+  const extra: string[] = [];
+  if (typeof attrs.unit_label === "string") extra.push(attrs.unit_label);
+  if (Array.isArray(attrs.ingredients)) extra.push(attrs.ingredients.map(String).join(" "));
+  if (Array.isArray(attrs.tags)) extra.push(attrs.tags.map(String).join(" "));
+  return [p.name, p.sku, p.description ?? "", ...extra].join(" ").toLowerCase();
+}
 
 function useOnlineStatus(): boolean {
   const [online, setOnline] = useState(() =>
@@ -44,6 +87,7 @@ export default function PosPage() {
   const customerName = usePosCart((s) => s.customerName);
   const customerPhone = usePosCart((s) => s.customerPhone);
   const orderNotes = usePosCart((s) => s.orderNotes);
+  const paymentMethod = usePosCart((s) => s.paymentMethod);
   const addProduct = usePosCart((s) => s.addProduct);
   const increment = usePosCart((s) => s.increment);
   const decrement = usePosCart((s) => s.decrement);
@@ -52,6 +96,7 @@ export default function PosPage() {
   const setCustomerName = usePosCart((s) => s.setCustomerName);
   const setCustomerPhone = usePosCart((s) => s.setCustomerPhone);
   const setOrderNotes = usePosCart((s) => s.setOrderNotes);
+  const setPaymentMethod = usePosCart((s) => s.setPaymentMethod);
   const clearCart = usePosCart((s) => s.clear);
 
   const refreshCategories = useCallback(async () => {
@@ -75,6 +120,11 @@ export default function PosPage() {
     [],
   );
 
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((cat) => [cat.id, cat.name])),
+    [categories],
+  );
+
   const queryTerm = search.trim().toLowerCase();
 
   const productPage = useLiveQuery(async () => {
@@ -83,11 +133,7 @@ export default function PosPage() {
         if (!p.is_active || p.deleted_at) return false;
         if (categoryId && p.category_id !== categoryId) return false;
         if (!queryTerm) return true;
-        return (
-          p.name.toLowerCase().includes(queryTerm) ||
-          p.sku.toLowerCase().includes(queryTerm) ||
-          (p.description?.toLowerCase().includes(queryTerm) ?? false)
-        );
+        return productSearchText(p).includes(queryTerm);
       })
       .sortBy("name");
 
@@ -128,13 +174,17 @@ export default function PosPage() {
     if (items.length === 0 || submitting) return;
     setSubmitting(true);
     const nowIso = new Date().toISOString();
+    const chosenPayment = paymentMethod;
 
-    const basePayload: OrderPayload = {
+    const basePayload: PosOrderPayload = {
       items: items.map((item) => ({
         product_id: item.product_id,
         quantity: item.quantity,
         ...(item.notes.trim() ? { notes: item.notes.trim() } : {}),
       })),
+      channel: "pos",
+      payment_method: chosenPayment,
+      initial_status: "completed",
       ...(customerName.trim() ? { customer_name: customerName.trim() } : {}),
       ...(customerPhone.trim() ? { customer_phone: customerPhone.trim() } : {}),
       ...(orderNotes.trim() ? { notes: orderNotes.trim() } : {}),
@@ -153,11 +203,10 @@ export default function PosPage() {
       if (online && navigator.onLine) {
         try {
           const idempotencyKey = crypto.randomUUID();
-          const created = await api.post<ServerOrder>(
-            "/orders",
-            { ...basePayload, offline: false },
-            { headers: { "Idempotency-Key": idempotencyKey } },
-          );
+          const onlinePayload: PosOrderPayload = { ...basePayload, offline: false };
+          const created = await api.post<ServerOrder>("/orders", onlinePayload, {
+            headers: { "Idempotency-Key": idempotencyKey },
+          });
           clearCart();
           setMobileCartOpen(false);
           setReceipt({
@@ -165,6 +214,7 @@ export default function PosPage() {
             orderNumber: created.number,
             offline: false,
             placedAt: created.placed_at || nowIso,
+            paymentMethod: normalizePaymentMethod(created.payment_method, chosenPayment),
             customerName: customerName.trim() || undefined,
             customerPhone: customerPhone.trim() || undefined,
             notes: orderNotes.trim() || undefined,
@@ -192,7 +242,8 @@ export default function PosPage() {
         }
       }
 
-      const queued = await enqueueOrder({ ...basePayload, offline: true });
+      const offlinePayload: PosOrderPayload = { ...basePayload, offline: true };
+      const queued = await enqueueOrder(offlinePayload);
       clearCart();
       setMobileCartOpen(false);
       setReceipt({
@@ -200,6 +251,7 @@ export default function PosPage() {
         orderNumber: null,
         offline: true,
         placedAt: nowIso,
+        paymentMethod: chosenPayment,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
         notes: orderNotes.trim() || undefined,
@@ -213,7 +265,7 @@ export default function PosPage() {
   }
 
   const cartPanel = (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <div className="flex items-center justify-between border-b border-line pb-3">
         <div>
           <p className="font-mono text-xs uppercase tracking-widest text-accent">Ticket actual</p>
@@ -234,7 +286,7 @@ export default function PosPage() {
           <p className="text-sm text-muted">Toca un producto del catálogo para iniciar la venta.</p>
         </div>
       ) : (
-        <ul className="flex-1 space-y-3 overflow-y-auto pr-1">
+        <ul className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
           {items.map((item) => (
             <li key={item.product_id} className="rounded-md border border-line bg-surface-2 p-3">
               <div className="flex items-start justify-between gap-2">
@@ -318,7 +370,34 @@ export default function PosPage() {
           placeholder="Sin cebolla, para llevar…"
         />
 
-        <div className="flex items-baseline justify-between pt-1">
+        <div>
+          <p className="text-sm text-muted">Forma de pago</p>
+          <div className="mt-1.5 grid grid-cols-3 gap-1" role="group" aria-label="Forma de pago">
+            {PAYMENT_METHODS.map((method) => {
+              const Icon = PAYMENT_ICONS[method];
+              const active = paymentMethod === method;
+              return (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setPaymentMethod(method)}
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-1.5 text-xs font-medium transition-colors",
+                    active
+                      ? "border-accent bg-accent text-on-accent"
+                      : "border-line bg-surface-2 text-muted hover:text-fg",
+                  )}
+                >
+                  <Icon className="size-3.5" aria-hidden />
+                  {PAYMENT_METHOD_LABELS[method]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-baseline justify-between border-t border-line pt-2">
           <span className="text-sm text-muted">Total estimado</span>
           <span className="num text-2xl font-semibold text-fg">
             {formatMoney(cartSummary.totalCents)}
@@ -351,7 +430,7 @@ export default function PosPage() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Catálogo local (Dexie) */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search
@@ -362,7 +441,7 @@ export default function PosPage() {
                 type="search"
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Buscar por nombre o SKU…"
+                placeholder="Buscar por nombre, SKU o detalle…"
                 aria-label="Buscar productos en POS"
                 className="min-h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-fg placeholder:text-muted/60 focus:border-accent"
               />
@@ -370,17 +449,18 @@ export default function PosPage() {
           </div>
 
           {/* Categorías */}
-          <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Categorías">
+          <div className="scrollbar-none flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Categorías">
             <button
               type="button"
               role="tab"
               aria-selected={categoryId === ""}
               onClick={() => handleCategoryChange("")}
-              className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors ${
+              className={cn(
+                "min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
                 categoryId === ""
                   ? "border-accent bg-accent text-on-accent"
-                  : "border-line bg-surface text-muted hover:text-fg"
-              }`}
+                  : "border-line bg-surface text-muted hover:text-fg",
+              )}
             >
               Todas
             </button>
@@ -391,11 +471,12 @@ export default function PosPage() {
                 role="tab"
                 aria-selected={categoryId === cat.id}
                 onClick={() => handleCategoryChange(cat.id)}
-                className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors ${
+                className={cn(
+                  "min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
                   categoryId === cat.id
                     ? "border-accent bg-accent text-on-accent"
-                    : "border-line bg-surface text-muted hover:text-fg"
-                }`}
+                    : "border-line bg-surface text-muted hover:text-fg",
+                )}
               >
                 {cat.name}
               </button>
@@ -415,19 +496,37 @@ export default function PosPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {productPage.rows.map((product: LocalProduct) => {
                 const inCart = items.find((i) => i.product_id === product.id)?.quantity ?? 0;
-                const lowStock = product.track_stock && product.stock_qty <= product.low_stock_threshold;
+                const out = product.track_stock && product.stock_qty <= 0;
+                const lowStock =
+                  product.track_stock &&
+                  product.stock_qty > 0 &&
+                  product.stock_qty <= product.low_stock_threshold;
+                const catLabel = product.category_id
+                  ? categoryNameById.get(product.category_id)
+                  : undefined;
+                const unitLabel = readUnitLabel(product.attributes);
                 return (
-                  <Card key={product.id} className="flex flex-col justify-between gap-3 p-4">
+                  <Card
+                    key={product.id}
+                    className={cn(
+                      "flex flex-col justify-between gap-3 p-4",
+                      out ? "opacity-75" : undefined,
+                    )}
+                  >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-mono text-xs text-muted">{product.sku}</span>
+                        <span className="font-mono text-xs text-muted">
+                          {catLabel ?? product.sku}
+                        </span>
                         {inCart > 0 ? (
                           <Badge tone="accent">
                             <span className="num">{inCart}</span> en ticket
                           </Badge>
+                        ) : out ? (
+                          <Badge tone="neutral">Agotado</Badge>
                         ) : lowStock ? (
                           <Badge tone="warning">
-                            Stock <span className="num">{product.stock_qty}</span>
+                            Quedan <span className="num">{product.stock_qty}</span>
                           </Badge>
                         ) : null}
                       </div>
@@ -435,9 +534,12 @@ export default function PosPage() {
                       {product.description ? (
                         <p className="line-clamp-2 text-xs text-muted">{product.description}</p>
                       ) : null}
+                      {unitLabel ? (
+                        <p className="font-mono text-[10px] text-muted">{unitLabel}</p>
+                      ) : null}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2">
+                    <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
                       <div>
                         <p className="num text-lg font-semibold text-fg">
                           {formatMoney(product.price_cents)}
@@ -456,7 +558,7 @@ export default function PosPage() {
                         onClick={() => addProduct(product)}
                         aria-label={`Agregar ${product.name}`}
                       >
-                        <Plus className="size-4" aria-hidden />
+                        <Plus className="size-4 text-accent" aria-hidden />
                         Agregar
                       </Button>
                     </div>
@@ -495,7 +597,7 @@ export default function PosPage() {
         </div>
 
         {/* Carrito escritorio */}
-        <aside className="hidden rounded-lg border border-line bg-surface p-5 lg:sticky lg:top-6 lg:block lg:max-h-[calc(100dvh-3rem)]">
+        <aside className="hidden rounded-lg border border-line bg-surface p-5 lg:sticky lg:top-6 lg:block lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto">
           {cartPanel}
         </aside>
       </div>

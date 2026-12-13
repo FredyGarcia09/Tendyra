@@ -1,3 +1,19 @@
+import type { OrderPayload } from "@/lib/outbox";
+
+export type PaymentMethod = "cash" | "card" | "transfer";
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Efectivo",
+  card: "Tarjeta",
+  transfer: "Transferencia",
+};
+
+export interface PosOrderPayload extends OrderPayload {
+  channel: "pos";
+  payment_method: PaymentMethod;
+  initial_status: "completed";
+}
+
 export interface CartItem {
   product_id: string;
   name: string;
@@ -22,6 +38,7 @@ export interface TicketReceipt {
   orderNumber: number | null;
   offline: boolean;
   placedAt: string;
+  paymentMethod: PaymentMethod;
   customerName?: string;
   customerPhone?: string;
   notes?: string;
@@ -44,6 +61,7 @@ export interface ServerOrder {
   number: number;
   channel: string;
   status: string;
+  payment_method?: string | null;
   total_cents: number;
   subtotal_cents: number;
   customer_name?: string | null;
