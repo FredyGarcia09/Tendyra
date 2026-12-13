@@ -50,6 +50,7 @@ impl MigratorTrait for Migrator {
             sql_migration!("0004_indexes"),
             sql_migration!("0005_order_functions"),
             sql_migration!("0006_orders_pagination_indexes"),
+            sql_migration!("0007_sprint2_storefront_and_orders"),
         ]
     }
 }
