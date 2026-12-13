@@ -1,46 +1,47 @@
-import { useEffect } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Input, toast } from "@/design/components/ui";
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Button, Dialog, toast } from "@/design/components/ui";
 import { ApiError, api } from "@/lib/api";
-import { categoryFormSchema, type CategoryFormValues } from "./schemas";
 import type { Category } from "./types";
 
 export interface CategoryDialogProps {
   open: boolean;
+  categories?: Category[];
   onClose: () => void;
   onCreated?: (category: Category) => void;
 }
 
-export function CategoryDialog({ open, onClose, onCreated }: CategoryDialogProps) {
+export function CategoryDialog({
+  open,
+  categories: categoriesProp,
+  onClose,
+  onCreated,
+}: CategoryDialogProps) {
   const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
 
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<CategoryFormValues>({
-    resolver: zodResolver(categoryFormSchema),
-    defaultValues: { name: "", position: "0" },
+  const categoriesQuery = useQuery({
+    queryKey: ["categories"],
+    enabled: open && categoriesProp === undefined,
+    queryFn: ({ signal }) => api.get<{ data: Category[] }>("/categories", undefined, signal),
   });
 
-  useEffect(() => {
-    if (open) reset({ name: "", position: "0" });
-  }, [open, reset]);
+  const categories = categoriesProp ?? categoriesQuery.data?.data ?? [];
 
-  const mutation = useMutation({
-    mutationFn: (values: CategoryFormValues) =>
+  const createMutation = useMutation({
+    mutationFn: (categoryName: string) =>
       api.post<Category>("/categories", {
-        name: values.name.trim(),
-        position: values.position ? Number(values.position) : 0,
+        name: categoryName,
+        position: categories.length,
       }),
     onSuccess: async (created) => {
+      setName("");
       await queryClient.invalidateQueries({ queryKey: ["categories"] });
       toast.success(`Categoría "${created.name}" creada`);
       onCreated?.(created);
-      onClose();
     },
     onError: (err) => {
       if (err instanceof ApiError) {
@@ -51,47 +52,184 @@ export function CategoryDialog({ open, onClose, onCreated }: CategoryDialogProps
     },
   });
 
+  const renameMutation = useMutation({
+    mutationFn: ({ id, nextName }: { id: string; nextName: string }) =>
+      api.patch<Category>(`/categories/${id}`, { name: nextName }),
+    onSuccess: async (updated) => {
+      setEditingId(null);
+      setEditingName("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["categories"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+      ]);
+      toast.success(`Categoría "${updated.name}" renombrada`);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        toast.error(err.problem.detail ?? err.problem.title);
+      } else {
+        toast.error("No se pudo renombrar la categoría");
+      }
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.del<void>(`/categories/${id}`),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["categories"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+      ]);
+      toast.success("Categoría eliminada");
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        toast.error(err.problem.detail ?? err.problem.title);
+      } else {
+        toast.error("No se pudo eliminar la categoría");
+      }
+    },
+  });
+
+  function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || createMutation.isPending) return;
+    createMutation.mutate(trimmed);
+  }
+
+  function startEditing(category: Category) {
+    setEditingId(category.id);
+    setEditingName(category.name);
+  }
+
+  function saveEditing() {
+    if (!editingId || renameMutation.isPending) return;
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      toast.error("Escribe un nombre para la categoría.");
+      return;
+    }
+    renameMutation.mutate({ id: editingId, nextName: trimmed });
+  }
+
+  const busy = createMutation.isPending || renameMutation.isPending || deleteMutation.isPending;
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Nueva categoría"
-      description="Agrupa productos en el inventario y el punto de venta."
+      title="Categorías del catálogo"
+      description="Organiza el menú o la colección que verán tus clientes y tu equipo."
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form="quick-category-form"
-            loading={mutation.isPending}
-          >
-            Crear categoría
-          </Button>
-        </>
+        <Button variant="secondary" onClick={onClose}>
+          Listo
+        </Button>
       }
     >
-      <form
-        id="quick-category-form"
-        onSubmit={handleSubmit((vals) => mutation.mutate(vals))}
-        className="space-y-4"
-      >
-        <Input
-          label="Nombre"
-          placeholder="Bebidas calientes"
-          error={errors.name?.message}
-          {...register("name")}
-        />
-        <Input
-          label="Orden (posición)"
-          type="number"
-          inputMode="numeric"
-          error={errors.position?.message}
-          {...register("position")}
-        />
+      <form onSubmit={handleCreate} className="space-y-2">
+        <label htmlFor="new-category-name" className="text-sm text-muted">
+          Nueva categoría
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="new-category-name"
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Ej. Bebidas de temporada"
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-fg placeholder:text-muted/60 focus:border-accent"
+          />
+          <Button type="submit" disabled={!name.trim() || busy} loading={createMutation.isPending}>
+            <Plus className="size-4" aria-hidden />
+            Crear
+          </Button>
+        </div>
       </form>
+
+      <div className="mt-5 space-y-2">
+        {categories.length === 0 ? (
+          <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-muted">
+            Aún no hay categorías registradas.
+          </p>
+        ) : (
+          categories.map((category) => {
+            const editing = editingId === category.id;
+            return (
+              <div
+                key={category.id}
+                className="rounded-md border border-line bg-surface-2 p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  {editing ? (
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <input
+                        type="text"
+                        value={editingName}
+                        onChange={(event) => setEditingName(event.target.value)}
+                        aria-label={`Nuevo nombre para ${category.name}`}
+                        className="min-h-11 min-w-0 flex-1 rounded border border-line bg-surface px-2.5 text-sm text-fg focus:border-accent"
+                        autoFocus
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Guardar nombre"
+                        disabled={busy}
+                        onClick={saveEditing}
+                        className="size-11 min-h-11"
+                      >
+                        <Check className="size-4 text-accent" aria-hidden />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Cancelar edición"
+                        onClick={() => setEditingId(null)}
+                        className="size-11 min-h-11"
+                      >
+                        <X className="size-4 text-muted" aria-hidden />
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-fg">{category.name}</p>
+                        <p className="text-[11px] text-muted">
+                          Posición <span className="num">{category.position}</span>
+                          {category.description ? ` · ${category.description}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Renombrar ${category.name}`}
+                          disabled={busy}
+                          onClick={() => startEditing(category)}
+                          className="size-11 min-h-11"
+                        >
+                          <Pencil className="size-3.5 text-muted" aria-hidden />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Eliminar ${category.name}`}
+                          disabled={busy}
+                          onClick={() => deleteMutation.mutate(category.id)}
+                          className="size-11 min-h-11"
+                        >
+                          <Trash2 className="size-3.5 text-muted" aria-hidden />
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
     </Dialog>
   );
 }

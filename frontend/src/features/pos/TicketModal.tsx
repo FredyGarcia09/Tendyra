@@ -2,8 +2,9 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CheckCircle2, Clock3, Printer } from "lucide-react";
 import { Badge, Button } from "@/design/components/ui";
 import { easeOutExpo } from "@/design/motion";
+import { formatDateTime } from "@/lib/date";
 import { formatMoney } from "@/lib/money";
-import type { TicketReceipt } from "./types";
+import { PAYMENT_METHOD_LABELS, type TicketReceipt } from "./types";
 
 export interface TicketModalProps {
   receipt: TicketReceipt | null;
@@ -66,18 +67,17 @@ export function TicketModal({ receipt, onClose }: TicketModalProps) {
                     {receipt.orderNumber !== null ? `Orden #${receipt.orderNumber}` : "Venta en cola"}
                   </p>
                   <p className="font-mono text-xs text-muted">
-                    {new Date(receipt.placedAt).toLocaleString("es-MX")}
+                    {formatDateTime(receipt.placedAt)}
                   </p>
                 </div>
                 <span className="font-mono text-xs text-muted">POS</span>
               </div>
 
-              {receipt.customerName || receipt.customerPhone ? (
-                <div className="rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
-                  {receipt.customerName ? <p className="text-fg">{receipt.customerName}</p> : null}
-                  {receipt.customerPhone ? <p className="font-mono">{receipt.customerPhone}</p> : null}
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
+                {receipt.customerName ? <span className="text-fg">{receipt.customerName}</span> : null}
+                {receipt.customerPhone ? <span className="num font-mono">{receipt.customerPhone}</span> : null}
+                <span>Pago: {PAYMENT_METHOD_LABELS[receipt.paymentMethod]}</span>
+              </div>
 
               <div className="ticket-edge pt-3">
                 <ul className="space-y-2 text-sm">

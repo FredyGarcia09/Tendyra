@@ -23,11 +23,18 @@ const page1Order: Order = {
   number: 101,
   channel: "pos",
   status: "pending",
-  total_cents: 9000,
+  fulfillment_type: "delivery",
+  delivery_address: "Av. Reforma 123, Col. Centro",
+  delivery_fee_cents: 2500,
+  payment_method: "card",
+  estimated_minutes: 20,
+  total_cents: 11500,
   subtotal_cents: 9000,
   customer_name: "Ana López",
+  customer_phone: "55 1234 5678",
   needs_review: true,
   placed_at: "2026-12-09T12:00:00Z",
+  confirmed_at: "2026-12-09T12:05:00Z",
   items: [{ product_id: "p1", product_name: "Americano", quantity: 2, unit_price_cents: 4500 }],
 };
 
@@ -120,5 +127,47 @@ describe("OrdersPage", () => {
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith("/orders/ord-1/cancel");
     });
+  });
+
+  it("supports ?q= search, status tab counts, pending banner and drawer timeline/delivery/payment", async () => {
+    const getSpy = vi.spyOn(api, "get").mockImplementation(async (path) => {
+      if (path === "/orders") {
+        return {
+          data: [page1Order],
+          page: { next_cursor: null, has_more: false, limit: 20 },
+          counts: { pending: 3, confirmed: 1, preparing: 0, ready: 0, completed: 4, cancelled: 0 },
+        };
+      }
+      return page1Order;
+    });
+
+    const user = userEvent.setup();
+    renderWithQuery(<OrdersPage />);
+
+    expect(
+      await screen.findByText("Hay 3 pedidos nuevos esperando aprobación"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Todas.*8/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Pendientes.*3/i })).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Buscar pedidos");
+    await user.type(searchInput, "Ana");
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith(
+        "/orders",
+        expect.objectContaining({ q: "Ana" }),
+        expect.any(AbortSignal),
+      );
+    });
+
+    const viewButtons = await screen.findAllByRole("button", { name: /Ver pedido|Detalle/i });
+    await user.click(viewButtons[0]!);
+
+    expect(await screen.findByRole("list", { name: "Progreso del pedido" })).toBeInTheDocument();
+    expect(screen.getAllByText("A domicilio").length).toBeGreaterThan(0);
+    expect(screen.getByText("Av. Reforma 123, Col. Centro")).toBeInTheDocument();
+    expect(screen.getByText("Tarjeta")).toBeInTheDocument();
+    expect(screen.getByText(/\$25\.00/)).toBeInTheDocument();
   });
 });
