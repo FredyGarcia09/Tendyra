@@ -1,7 +1,10 @@
 export { Button, type ButtonProps } from "./Button";
+export { buttonStyles, type ButtonSize, type ButtonVariant } from "./buttonStyles";
 export { Input, type InputProps } from "./Input";
+export { Select, type SelectProps } from "./Select";
+export { Textarea, type TextareaProps } from "./Textarea";
 export { Card, type CardProps } from "./Card";
-export { Badge } from "./Badge";
+export { Badge, type BadgeTone } from "./Badge";
 export { Skeleton } from "./Skeleton";
 export { Dialog, type DialogProps } from "./Dialog";
 export { Drawer, type DrawerProps } from "./Drawer";

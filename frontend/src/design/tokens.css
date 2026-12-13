@@ -41,6 +41,7 @@
   --animate-marquee: marquee 38s linear infinite;
   --animate-signal: signal 5s var(--ease-out-expo) infinite;
   --animate-wave: wave 1.2s ease-in-out infinite;
+  --animate-pulse-soft: pulse-soft 2.4s ease-in-out infinite;
 
   @keyframes marquee {
     to {
@@ -62,6 +63,17 @@
     }
     50% {
       transform: scaleY(1);
+    }
+  }
+  @keyframes pulse-soft {
+    0%,
+    100% {
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1);
     }
   }
 }
@@ -140,9 +152,46 @@
     background-size: 72px 72px;
     background-position: -1px -1px;
   }
+  .grid-lines-fade {
+    background-image:
+      linear-gradient(to right, var(--color-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-line) 1px, transparent 1px);
+    background-size: 72px 72px;
+    background-position: -1px -1px;
+    mask-image: linear-gradient(to bottom, black, transparent 85%);
+  }
   /* Ticket con borde perforado (línea punteada) */
   .ticket-edge {
     border-top: 2px dashed var(--color-line);
+  }
+  .edge-soft {
+    border-color: color-mix(in oklab, var(--color-line) 70%, transparent);
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .balance {
+    text-wrap: balance;
+  }
+  .pretty {
+    text-wrap: pretty;
+  }
+  .signal-rule {
+    position: relative;
+    height: 1px;
+    width: 100%;
+    overflow: hidden;
+    background: var(--color-line);
+  }
+  .signal-rule > span {
+    display: block;
+    height: 100%;
+    width: 33%;
+    background: var(--color-accent);
+    animation: var(--animate-signal);
   }
 }
 

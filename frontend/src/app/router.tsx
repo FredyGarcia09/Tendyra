@@ -13,6 +13,8 @@ const PosPage = lazy(() => import("@/features/pos"));
 const InventoryPage = lazy(() => import("@/features/inventory"));
 const OrdersPage = lazy(() => import("@/features/orders"));
 const ConciergePage = lazy(() => import("@/features/concierge"));
+const TeamPage = lazy(() => import("@/features/team"));
+const SettingsPage = lazy(() => import("@/features/settings"));
 
 function PageLoader() {
   return (
@@ -51,6 +53,14 @@ function RequireAuth() {
   return <AppLayout />;
 }
 
+function RequireNonCashier({ children }: { children: ReactNode }) {
+  const { data: user } = useMe();
+  if (user?.role === "cashier") {
+    return <Navigate to="/app" replace />;
+  }
+  return <>{children}</>;
+}
+
 const router = createBrowserRouter([
   { path: "/", element: withSuspense(<LandingPage />) },
   { path: "/login", element: withSuspense(<LoginPage />) },
@@ -62,9 +72,11 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: withSuspense(<DashboardPage />) },
       { path: "pos", element: withSuspense(<PosPage />) },
-      { path: "inventory", element: withSuspense(<InventoryPage />) },
+      { path: "inventory", element: <RequireNonCashier>{withSuspense(<InventoryPage />)}</RequireNonCashier> },
       { path: "orders", element: withSuspense(<OrdersPage />) },
       { path: "concierge", element: withSuspense(<ConciergePage />) },
+      { path: "team", element: <RequireNonCashier>{withSuspense(<TeamPage />)}</RequireNonCashier> },
+      { path: "settings", element: <RequireNonCashier>{withSuspense(<SettingsPage />)}</RequireNonCashier> },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

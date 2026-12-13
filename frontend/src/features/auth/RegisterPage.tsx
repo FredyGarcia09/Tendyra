@@ -7,27 +7,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Store } from "lucide-react";
 import { Button, Card, Input, toast } from "@/design/components/ui";
 import { ApiError, NetworkError } from "@/lib/api";
-import { authKeys, registerRequest } from "@/lib/auth";
-
-const BUSINESS_TYPES = [
-  "Comida",
-  "Café",
-  "Ropa",
-  "Ferretería",
-  "Abarrotes",
-  "Boutique",
-  "Servicios",
-] as const;
+import { authKeys, BUSINESS_TYPE_OPTIONS, registerRequest } from "@/lib/auth";
 
 const registerSchema = z.object({
   tenant_name: z.string().trim().min(2, "Escribe el nombre de tu tienda (mín. 2 caracteres).").max(80),
-  business_type: z.string().trim().min(2, "Indica el giro de tu negocio.").max(40),
+  business_type: z.enum(["food", "retail", "apparel", "services", "other"]),
   slug: z
     .string()
     .trim()
     .refine((val) => val === "" || /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(val), {
       message: "Usa solo minúsculas, números y guiones (ej. cafe-roma).",
     }),
+  tagline: z.string().trim().max(140, "Máximo 140 caracteres."),
+  phone: z.string().trim().max(30, "Máximo 30 caracteres."),
+  address: z.string().trim().max(180, "Máximo 180 caracteres."),
+  hours: z.string().trim().max(100, "Máximo 100 caracteres."),
   full_name: z.string().trim().min(2, "Escribe tu nombre completo.").max(80),
   email: z.string().trim().min(1, "Ingresa un correo electrónico.").email("Correo electrónico inválido."),
   password: z.string().min(10, "La contraseña debe tener al menos 10 caracteres."),
@@ -51,8 +45,12 @@ export default function RegisterPage() {
     resolver: zodResolver(registerSchema),
     defaultValues: {
       tenant_name: "",
-      business_type: "Comida",
+      business_type: "food",
       slug: "",
+      tagline: "",
+      phone: "",
+      address: "",
+      hours: "",
       full_name: "",
       email: "",
       password: "",
@@ -68,6 +66,10 @@ export default function RegisterPage() {
         tenant_name: values.tenant_name,
         business_type: values.business_type,
         ...(values.slug ? { slug: values.slug } : {}),
+        ...(values.tagline ? { tagline: values.tagline } : {}),
+        ...(values.phone ? { phone: values.phone } : {}),
+        ...(values.address ? { address: values.address } : {}),
+        ...(values.hours ? { hours: values.hours } : {}),
         full_name: values.full_name,
         email: values.email,
         password: values.password,
@@ -109,16 +111,16 @@ export default function RegisterPage() {
           <span>Tendyra</span>
         </Link>
         <Link
-          to="/s/demo"
+          to="/#negocios"
           viewTransition
           className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted transition-colors hover:text-fg"
         >
           <Store className="size-4 text-accent" aria-hidden />
-          <span>Tienda demo</span>
+          <span>Ver tiendas</span>
         </Link>
       </header>
 
-      <section className="mx-auto my-8 w-full max-w-lg">
+      <section className="mx-auto my-8 w-full max-w-xl">
         <Card className="p-6 sm:p-8">
           <div className="mb-6 space-y-2 border-b border-line pb-5">
             <p className="font-mono text-xs uppercase tracking-widest text-accent">Alta de comercio</p>
@@ -157,28 +159,66 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-2">
-              <Input
-                label="Giro del negocio"
-                placeholder="Café, Ropa, Ferretería…"
-                error={errors.business_type?.message}
-                {...register("business_type")}
-              />
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Giros sugeridos">
-                {BUSINESS_TYPES.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setValue("business_type", type, { shouldValidate: true })}
-                    className={`min-h-8 rounded-full border px-3 text-xs transition-colors ${
-                      activeType === type
-                        ? "border-accent bg-accent text-on-accent font-medium"
-                        : "border-line bg-surface-2 text-muted hover:border-muted hover:text-fg"
-                    }`}
-                  >
-                    {type}
-                  </button>
-                ))}
+              <p id="business-type-label" className="text-sm text-muted">
+                Giro del negocio
+              </p>
+              <input type="hidden" {...register("business_type")} />
+              <div className="flex flex-wrap gap-2" role="group" aria-labelledby="business-type-label">
+                {BUSINESS_TYPE_OPTIONS.map((option) => {
+                  const selected = activeType === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setValue("business_type", option.value, { shouldValidate: true })}
+                      className={`min-h-10 rounded-full border px-3.5 text-xs transition-colors ${
+                        selected
+                          ? "border-accent bg-accent font-medium text-on-accent"
+                          : "border-line bg-surface-2 text-muted hover:border-muted hover:text-fg"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
               </div>
+              {errors.business_type?.message ? (
+                <p className="text-xs text-accent">{errors.business_type.message}</p>
+              ) : null}
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-line bg-surface-2/40 p-4">
+              <p className="font-mono text-[10px] uppercase tracking-widest text-muted">
+                Perfil inicial de tu tienda (opcional)
+              </p>
+              <Input
+                label="Frase o especialidad (tagline)"
+                placeholder="Café de especialidad y panadería de masa madre"
+                error={errors.tagline?.message}
+                {...register("tagline")}
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  label="Teléfono de contacto"
+                  type="tel"
+                  placeholder="55 1234 5678"
+                  error={errors.phone?.message}
+                  {...register("phone")}
+                />
+                <Input
+                  label="Horario de atención"
+                  placeholder="Lun–Dom · 08:00–21:00"
+                  error={errors.hours?.message}
+                  {...register("hours")}
+                />
+              </div>
+              <Input
+                label="Dirección"
+                placeholder="Colima 148, Roma Norte, CDMX"
+                error={errors.address?.message}
+                {...register("address")}
+              />
             </div>
 
             <Input
@@ -217,14 +257,22 @@ export default function RegisterPage() {
           <div className="mt-6 flex flex-col gap-3 border-t border-line pt-5 text-sm text-muted">
             <p>
               ¿Ya tienes tienda?{" "}
-              <Link to="/login" viewTransition className="font-medium text-fg underline decoration-accent underline-offset-4 hover:text-accent">
+              <Link
+                to="/login"
+                viewTransition
+                className="font-medium text-fg underline decoration-accent underline-offset-4 hover:text-accent"
+              >
                 Inicia sesión
               </Link>
             </p>
             <p>
-              ¿Prefieres ver un ejemplo primero?{" "}
-              <Link to="/s/demo" viewTransition className="text-fg underline decoration-line underline-offset-4 hover:decoration-accent">
-                Explorar catálogo /s/demo
+              ¿Quieres ver tiendas activas primero?{" "}
+              <Link
+                to="/#negocios"
+                viewTransition
+                className="text-fg underline decoration-line underline-offset-4 hover:decoration-accent"
+              >
+                Explorar directorio público
               </Link>
             </p>
           </div>
