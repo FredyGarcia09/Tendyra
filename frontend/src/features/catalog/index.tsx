@@ -1,17 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Search, ShoppingBag, Store, WifiOff, X } from "lucide-react";
+import {
+  Clock3,
+  MapPin,
+  MessageSquareText,
+  Phone,
+  ReceiptText,
+  Search,
+  ShoppingBag,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { motion } from "motion/react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { cn } from "@/design/cn";
 import { fadeUp } from "@/design/motion";
-import { Badge, Button, Skeleton } from "@/design/components/ui";
+import { Badge, Button, buttonStyles, Card, Skeleton } from "@/design/components/ui";
 import { ConciergeWidget } from "@/features/concierge/ConciergeWidget";
+import { StoreMark } from "@/features/shared/StoreMark";
 import { ApiError, NetworkError, api, type Paged } from "@/lib/api";
+import { BUSINESS_TYPE_LABELS } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { OfflineBadge } from "@/pwa/OfflineBadge";
 import { useOnlineStatus } from "@/pwa/useOnlineStatus";
 import { CartDrawer } from "./CartDrawer";
+import { OrderLookupDialog } from "./OrderLookupDialog";
 import { OrderTicketDialog } from "./OrderTicketDialog";
 import { ProductCard } from "./ProductCard";
 import {
@@ -31,11 +44,14 @@ export default function CatalogPage() {
 
 function CatalogView({ slug }: { slug: string }) {
   const online = useOnlineStatus();
+  const [searchParams] = useSearchParams();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [conciergeOpen, setConciergeOpen] = useState(() => searchParams.get("concierge") === "1");
   const [confirmedOrder, setConfirmedOrder] = useState<PublicOrder | null>(null);
 
   const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -127,7 +143,6 @@ function CatalogView({ slug }: { slug: string }) {
 
   const products = productsQuery.data?.pages.flatMap((page) => page.data) ?? [];
 
-  // Estado de carga inicial de la tienda
   if (storeQuery.isLoading) {
     return (
       <main className="min-h-dvh bg-bg px-4 py-12 text-fg sm:px-6">
@@ -147,7 +162,6 @@ function CatalogView({ slug }: { slug: string }) {
     );
   }
 
-  // Estado 404 elegante
   if (storeQuery.error instanceof ApiError && storeQuery.error.status === 404) {
     return (
       <main className="grid-lines flex min-h-dvh items-center justify-center bg-bg px-4 py-16 text-fg">
@@ -178,7 +192,6 @@ function CatalogView({ slug }: { slug: string }) {
     );
   }
 
-  // Estado offline amable cuando no hay datos cacheados
   if (storeQuery.isError && (!online || storeQuery.error instanceof NetworkError)) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-16 text-fg">
@@ -202,7 +215,6 @@ function CatalogView({ slug }: { slug: string }) {
     );
   }
 
-  // Error genérico de carga de tienda
   if (storeQuery.isError || !storeQuery.data) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-16 text-fg">
@@ -219,19 +231,49 @@ function CatalogView({ slug }: { slug: string }) {
   }
 
   const store = storeQuery.data;
+  const settings = store.settings;
+  const isOpen = store.is_open !== false;
+  const businessTypeLabel = BUSINESS_TYPE_LABELS[store.business_type] ?? store.business_type;
+  const waitMinutes = store.estimated_wait_minutes ?? settings?.prep_base_minutes ?? 15;
+  const deliveryEnabled = settings?.delivery_enabled === true;
+  const pickupEnabled = settings?.pickup_enabled !== false;
+  const deliveryFeeCents = settings?.delivery_fee_cents ?? 0;
+  const freeThresholdCents = settings?.free_delivery_threshold_cents;
+  const catalogCtaLabel =
+    store.business_type === "apparel"
+      ? "Ver la colección"
+      : store.business_type === "food"
+        ? "Ver el menú"
+        : "Ver el catálogo";
 
   return (
     <div className="min-h-dvh bg-bg text-fg">
       {/* Barra superior fija */}
-      <header className="sticky top-0 z-30 border-b border-line bg-bg/95">
+      <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Store className="size-4 shrink-0 text-accent" aria-hidden />
+          <Link to={`/s/${store.slug}`} className="flex min-w-0 items-center gap-2.5">
+            <StoreMark
+              businessType={store.business_type}
+              monogram={settings?.monogram}
+              name={store.name}
+              size="sm"
+            />
             <span className="truncate font-display text-xl text-fg">{store.name}</span>
-          </div>
+          </Link>
 
-          <div className="flex items-center gap-2">
-            <OfflineBadge className="hidden sm:inline-flex" />
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <OfflineBadge className="hidden md:inline-flex" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              onClick={() => setLookupOpen(true)}
+              aria-label="Consultar pedido"
+              className="px-2.5 sm:px-3"
+            >
+              <ReceiptText className="size-4 text-accent" aria-hidden />
+              <span className="hidden sm:inline">Consultar pedido</span>
+            </Button>
             <Button
               type="button"
               variant="secondary"
@@ -266,34 +308,152 @@ function CatalogView({ slug }: { slug: string }) {
 
       {/* Hero editorial Noir Signal */}
       <section className="grid-lines border-b border-line bg-surface">
-        <div className="mx-auto max-w-6xl space-y-5 px-4 py-10 sm:px-6 sm:py-14">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="accent" className="font-mono uppercase tracking-widest">
-              {store.business_type}
-            </Badge>
-            <span className="font-mono text-xs text-muted">/{store.slug}</span>
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 sm:py-14 md:grid-cols-12 md:items-end">
+          <motion.div variants={fadeUp} initial="hidden" animate="show" className="space-y-5 md:col-span-8">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="accent" className="font-mono uppercase tracking-widest">
+                {businessTypeLabel}
+              </Badge>
+              <Badge tone={isOpen ? "success" : "neutral"}>
+                <span
+                  aria-hidden
+                  className={cn("size-1.5 rounded-full", isOpen ? "animate-pulse-soft bg-accent" : "bg-muted")}
+                />
+                {isOpen ? "Abierto ahora" : "Cerrado"}
+              </Badge>
+              <span className="font-mono text-xs text-muted">/{store.slug}</span>
+            </div>
+
+            <div className="flex items-start gap-4">
+              <StoreMark
+                businessType={store.business_type}
+                monogram={settings?.monogram}
+                name={store.name}
+                size="lg"
+                className="hidden sm:inline-flex"
+              />
+              <div className="space-y-2">
+                <h1 className="font-display text-4xl leading-tight tracking-tight text-fg sm:text-6xl">
+                  {store.name}
+                </h1>
+                {settings?.tagline ? (
+                  <p className="max-w-2xl font-display text-xl italic leading-snug text-accent sm:text-2xl">
+                    {settings.tagline}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <p className="max-w-xl text-sm leading-relaxed text-muted">
+              {settings?.description ||
+                "Explora el catálogo en vivo, arma tu pedido en segundos o consulta al Concierge para recomendaciones al instante."}
+            </p>
+
+            {settings?.address || settings?.hours || settings?.phone ? (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+                {settings.address ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="size-3.5 text-accent" aria-hidden />
+                    <span>{settings.address}</span>
+                  </span>
+                ) : null}
+                {settings.hours ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock3 className="size-3.5 text-accent" aria-hidden />
+                    <span>{settings.hours}</span>
+                  </span>
+                ) : null}
+                {settings.phone ? (
+                  <span className="inline-flex items-center gap-1.5 font-mono">
+                    <Phone className="size-3.5 text-accent" aria-hidden />
+                    <span>{settings.phone}</span>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <a href="#catalogo" className={buttonStyles("primary", "md")}>
+                <ShoppingBag className="size-4" aria-hidden />
+                <span>{catalogCtaLabel}</span>
+              </a>
+              <Button type="button" variant="secondary" onClick={() => setConciergeOpen(true)}>
+                <MessageSquareText className="size-4 text-accent" aria-hidden />
+                <span>Hablar con el Concierge</span>
+              </Button>
+            </div>
+          </motion.div>
+
+          <div className="md:col-span-4">
+            <Card spotlight={false} className="border-line bg-bg p-5">
+              <div className="flex items-center justify-between border-b border-line pb-3">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
+                  Hoy en la sucursal
+                </p>
+                <span
+                  aria-hidden
+                  className={cn("size-2 rounded-full", isOpen ? "animate-pulse-soft bg-accent" : "bg-muted")}
+                />
+              </div>
+
+              <div className="mt-4 space-y-4">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                    Espera estimada
+                  </p>
+                  <p className="num mt-1 text-3xl font-semibold text-fg">
+                    {waitMinutes}
+                    <span className="ml-1 font-sans text-sm font-normal text-muted">min</span>
+                  </p>
+                  {typeof store.products_count === "number" ? (
+                    <p className="mt-1 text-[11px] text-muted">
+                      <span className="num text-fg">{store.products_count}</span> productos disponibles en línea.
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2 border-t border-line pt-3 text-xs text-muted">
+                  <p className="flex items-center justify-between gap-3">
+                    <span>A domicilio</span>
+                    <span className="num text-fg">
+                      {deliveryEnabled
+                        ? deliveryFeeCents === 0
+                          ? "Sin costo"
+                          : formatMoney(deliveryFeeCents, store.currency)
+                        : "No disponible"}
+                    </span>
+                  </p>
+                  {deliveryEnabled && freeThresholdCents !== undefined && freeThresholdCents > 0 ? (
+                    <p className="flex items-center justify-between gap-3">
+                      <span>Envío sin costo</span>
+                      <span className="num text-fg">
+                        desde {formatMoney(freeThresholdCents, store.currency)}
+                      </span>
+                    </p>
+                  ) : null}
+                  <p className="flex items-center justify-between gap-3">
+                    <span>Recoger en sucursal</span>
+                    <span className="text-fg">{pickupEnabled ? "Disponible" : "No disponible"}</span>
+                  </p>
+                </div>
+
+                <p className="border-t border-line pt-3 text-[11px] leading-relaxed text-muted">
+                  Cada pedido se confirma desde la sucursal. Puedes consultar el estado con tu número de ticket o preguntarle al Concierge.
+                </p>
+              </div>
+            </Card>
           </div>
-
-          <h1 className="font-display text-4xl leading-tight tracking-tight text-fg sm:text-6xl">
-            {store.name}
-          </h1>
-
-          {/* Línea de señal roja */}
-          <div className="relative h-px w-full overflow-hidden bg-line" aria-hidden>
-            <span className="animate-signal block h-full w-1/3 bg-accent" />
-          </div>
-
-          <p className="max-w-xl text-sm text-muted">
-            Explora el catálogo en vivo, arma tu pedido en segundos o consulta al Concierge para recomendaciones al
-            instante.
-          </p>
         </div>
       </section>
 
+      {/* Línea de señal roja */}
+      <div className="relative h-px w-full overflow-hidden bg-line" aria-hidden>
+        <span className="animate-signal block h-full w-1/3 bg-accent" />
+      </div>
+
       {/* Controles de búsqueda y categorías */}
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 pb-28 sm:px-6">
+      <main id="catalogo" className="mx-auto max-w-6xl space-y-6 px-4 py-8 pb-28 sm:px-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          {/* Búsqueda */}
           <div className="relative w-full md:max-w-sm">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
@@ -325,7 +485,6 @@ function CatalogView({ slug }: { slug: string }) {
             ) : null}
           </div>
 
-          {/* Pills de categoría */}
           <nav aria-label="Categorías" className="flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
@@ -383,7 +542,7 @@ function CatalogView({ slug }: { slug: string }) {
             <p className="mt-1 text-sm text-muted">
               No hay productos que coincidan con tu búsqueda o categoría actual.
             </p>
-            {(debouncedQuery || selectedCategoryId) ? (
+            {debouncedQuery || selectedCategoryId ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -432,7 +591,55 @@ function CatalogView({ slug }: { slug: string }) {
         )}
       </main>
 
-      {/* Barra rápida móvil de carrito cuando hay artículos (sin traslapar con Concierge a la derecha) */}
+      <footer className="border-t border-line bg-surface py-10">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 md:grid-cols-3">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <StoreMark
+                businessType={store.business_type}
+                monogram={settings?.monogram}
+                name={store.name}
+                size="sm"
+              />
+              <p className="font-display text-2xl text-fg">{store.name}</p>
+            </div>
+            {settings?.description ? (
+              <p className="max-w-xs text-xs leading-relaxed text-muted">{settings.description}</p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5 text-xs text-muted">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Sucursal</p>
+            {settings?.address ? <p>{settings.address}</p> : null}
+            {settings?.hours ? <p>{settings.hours}</p> : null}
+            {settings?.phone ? <p className="font-mono">{settings.phone}</p> : null}
+            {!settings?.address && !settings?.hours && !settings?.phone ? (
+              <p>Catálogo digital de {store.name}.</p>
+            ) : null}
+          </div>
+
+          <div className="space-y-2 text-xs text-muted">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Atención</p>
+            <button
+              type="button"
+              onClick={() => setConciergeOpen(true)}
+              className="block text-left transition-colors hover:text-fg"
+            >
+              Hablar con el Concierge
+            </button>
+            <button
+              type="button"
+              onClick={() => setLookupOpen(true)}
+              className="block text-left transition-colors hover:text-fg"
+            >
+              Consultar estado de mi pedido
+            </button>
+            <p className="border-t border-line pt-2">Operado con Tendyra.</p>
+          </div>
+        </div>
+      </footer>
+
+      {/* Barra rápida móvil de carrito cuando hay artículos */}
       {cartCount > 0 ? (
         <div className="fixed bottom-4 left-4 z-40 sm:hidden">
           <Button type="button" onClick={() => setCartOpen(true)} className="min-h-12 rounded-full px-4 shadow-lg">
@@ -446,8 +653,7 @@ function CatalogView({ slug }: { slug: string }) {
       <CartDrawer
         open={cartOpen}
         onClose={() => setCartOpen(false)}
-        slug={slug}
-        currency={store.currency}
+        store={store}
         onOrderConfirmed={(order) => setConfirmedOrder(order)}
       />
 
@@ -458,7 +664,21 @@ function CatalogView({ slug }: { slug: string }) {
         onClose={() => setConfirmedOrder(null)}
       />
 
-      <ConciergeWidget slug={slug} storeName={store.name} />
+      <OrderLookupDialog
+        open={lookupOpen}
+        onClose={() => setLookupOpen(false)}
+        slug={slug}
+        storeName={store.name}
+        currency={store.currency}
+      />
+
+      <ConciergeWidget
+        slug={slug}
+        storeName={store.name}
+        businessType={store.business_type}
+        open={conciergeOpen}
+        onOpenChange={setConciergeOpen}
+      />
     </div>
   );
 }

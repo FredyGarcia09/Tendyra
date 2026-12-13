@@ -1,34 +1,70 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { SendHorizontal, RotateCcw, WifiOff } from "lucide-react";
+import { RotateCcw, SendHorizontal, ShieldCheck, WifiOff } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/design/cn";
 import { fadeUp } from "@/design/motion";
 import { Badge, Button } from "@/design/components/ui";
 import { ApiError, NetworkError, api } from "@/lib/api";
+import { formatTime } from "@/lib/date";
+import { formatMoney } from "@/lib/money";
 import { OfflineBadge } from "@/pwa/OfflineBadge";
 import { useOnlineStatus } from "@/pwa/useOnlineStatus";
 import { SignalWave } from "./SignalWave";
 import { selectConciergeSession, useConciergeStore } from "./conciergeStore";
 import type { AiChatRequest, AiChatResponse, ChatMessage, ConciergeScope } from "./types";
 
+export interface StaffPulseSnapshot {
+  pendingCount: number;
+  estimatedWaitMinutes: number;
+  ordersCount: number;
+  revenueCents?: number;
+  lowStockCount: number;
+  currency: string;
+  showFinancials: boolean;
+}
+
 export interface ConciergeChatProps {
   scope: ConciergeScope;
   className?: string;
   /** Altura del área de mensajes (útil dentro de Drawer vs vista completa). */
   compact?: boolean;
+  showHeader?: boolean;
+  pulseSnapshot?: StaffPulseSnapshot;
 }
 
 const STAFF_SUGGESTIONS = [
+  "¿Cuántos pedidos hay pendientes por aprobar?",
   "¿Qué productos están por agotarse?",
-  "Resume las categorías activas del catálogo",
-  "¿Cómo registro un ajuste de inventario?",
+  "Resume las ventas y operación de hoy",
+  "¿Cómo está la carga de preparación?",
+  "¿Cuál es el producto más vendido?",
 ] as const;
 
-const PUBLIC_SUGGESTIONS = [
-  "¿Qué productos recomiendas hoy?",
-  "¿Tienen opciones económicas?",
-  "¿Cuáles son las categorías disponibles?",
-] as const;
+function buildPublicSuggestions(storeName?: string, businessType?: string): string[] {
+  const target = storeName ? `de ${storeName}` : "de la tienda";
+  if (businessType === "food") {
+    return [
+      `¿Qué platillos o bebidas recomiendas hoy ${target}?`,
+      "¿Cuánto tiempo tarda un pedido en prepararse?",
+      "¿Tienen envío a domicilio y cuál es el costo?",
+      "¿Qué opciones económicas tienen en el menú?",
+    ];
+  }
+  if (businessType === "apparel") {
+    return [
+      `¿Qué prendas destacadas recomiendas hoy ${target}?`,
+      "¿Cuáles son las categorías disponibles?",
+      "¿Tienen envío a domicilio y cuánto tarda?",
+      "¿Qué opciones económicas tienen?",
+    ];
+  }
+  return [
+    `¿Qué productos recomiendas hoy ${target}?`,
+    "¿Cuáles son las categorías disponibles?",
+    "¿Tienen envío a domicilio y cuánto tarda?",
+    "¿Qué opciones económicas tienen?",
+  ];
+}
 
 function makeId(): string {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -36,7 +72,13 @@ function makeId(): string {
     : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-export function ConciergeChat({ scope, className, compact = false }: ConciergeChatProps) {
+export function ConciergeChat({
+  scope,
+  className,
+  compact = false,
+  showHeader = true,
+  pulseSnapshot,
+}: ConciergeChatProps) {
   const online = useOnlineStatus();
   const sessions = useConciergeStore((s) => s.sessions);
   const appendExchange = useConciergeStore((s) => s.appendExchange);
@@ -52,7 +94,11 @@ export function ConciergeChat({ scope, className, compact = false }: ConciergeCh
   const listEndRef = useRef<HTMLDivElement>(null);
 
   const isLoading = pendingUserText !== null;
-  const suggestions = scope.kind === "staff" ? STAFF_SUGGESTIONS : PUBLIC_SUGGESTIONS;
+  const suggestions =
+    scope.kind === "staff"
+      ? STAFF_SUGGESTIONS
+      : buildPublicSuggestions(scope.storeName, scope.businessType);
+
   const contextLabel =
     scope.kind === "staff"
       ? "Asistente operativo"
@@ -150,55 +196,77 @@ export function ConciergeChat({ scope, className, compact = false }: ConciergeCh
     <div
       className={cn(
         "flex flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg",
-        compact ? "h-[min(70dvh,36rem)]" : "min-h-[32rem]",
+        compact ? "h-[min(70dvh,36rem)]" : "min-h-[34rem]",
         className,
       )}
     >
       {/* Cabecera de señal */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-2 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <SignalWave active={isLoading} size="sm" />
-          <div>
-            <div className="flex items-center gap-2">
-              <p className="font-display text-xl leading-none text-fg">Concierge</p>
-              <Badge tone="accent" className="font-mono text-[10px] uppercase tracking-wider">
-                Señal activa
-              </Badge>
+      {showHeader ? (
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-2 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <SignalWave active={isLoading} size="sm" />
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="font-display text-xl leading-none text-fg">Concierge</p>
+                <Badge tone="accent" className="font-mono text-[10px] uppercase tracking-wider">
+                  {scope.kind === "staff" ? "Operación" : "Señal activa"}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-muted">{contextLabel}</p>
             </div>
-            <p className="mt-1 text-xs text-muted">{contextLabel}</p>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <OfflineBadge />
-          {messages.length > 0 ? (
-            <Button
+          <div className="flex items-center gap-2">
+            <OfflineBadge />
+            {messages.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                onClick={() => {
+                  resetSession(scope);
+                  setErrorBanner(null);
+                }}
+                aria-label="Iniciar nueva conversación"
+                className="px-2.5 text-xs text-muted hover:text-fg"
+              >
+                <RotateCcw className="size-3.5" aria-hidden />
+                <span>Nueva</span>
+              </Button>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
+
+      {/* Tira de sugerencias rápidas en modo staff */}
+      {scope.kind === "staff" ? (
+        <div className="scrollbar-none flex gap-1.5 overflow-x-auto border-b border-line px-3 py-2">
+          {suggestions.map((suggestion) => (
+            <button
+              key={suggestion}
               type="button"
-              variant="ghost"
-              size="md"
-              onClick={() => {
-                resetSession(scope);
-                setErrorBanner(null);
-              }}
-              aria-label="Iniciar nueva conversación"
-              className="px-2.5 text-xs text-muted hover:text-fg"
+              disabled={!online || isLoading}
+              onClick={() => void sendMessage(suggestion)}
+              className="min-h-11 shrink-0 rounded-full border border-line bg-surface px-3 text-[11px] text-muted transition-colors hover:border-accent hover:text-fg disabled:pointer-events-none disabled:opacity-50"
             >
-              <RotateCcw className="size-3.5" aria-hidden />
-              <span>Nueva</span>
-            </Button>
-          ) : null}
+              {suggestion}
+            </button>
+          ))}
         </div>
-      </header>
+      ) : null}
 
       {/* Aviso explícito de modo sin conexión */}
       {!online ? (
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2.5 border-b border-accent-strong/40 bg-surface-2 px-4 py-2.5 text-xs text-fg"
+          className="flex items-center justify-between gap-2.5 border-b border-accent-strong/40 bg-surface-2 px-4 py-2.5 text-xs text-fg"
         >
-          <WifiOff className="size-4 shrink-0 text-accent" aria-hidden />
-          <span>Concierge requiere conexión a internet para consultar el catálogo y responder.</span>
+          <span className="inline-flex items-center gap-2">
+            <WifiOff className="size-4 shrink-0 text-accent" aria-hidden />
+            <span>Concierge requiere conexión a internet para consultar el catálogo y responder.</span>
+          </span>
+          {!showHeader ? <OfflineBadge /> : null}
         </div>
       ) : null}
 
@@ -207,34 +275,64 @@ export function ConciergeChat({ scope, className, compact = false }: ConciergeCh
         role="log"
         aria-live="polite"
         aria-label="Mensajes del Concierge"
-        className="flex-1 space-y-4 overflow-y-auto px-4 py-4"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4"
       >
         {messages.length === 0 && !pendingUserText ? (
           <div className="flex h-full flex-col justify-center space-y-4 py-4">
             <div className="space-y-1.5">
-              <p className="font-mono text-[11px] uppercase tracking-widest text-accent">Canal directo</p>
+              <p className="font-mono text-[11px] uppercase tracking-widest text-accent">
+                {scope.kind === "staff" ? "Pulso de la tienda" : "Canal directo"}
+              </p>
               <p className="font-display text-2xl text-fg">
                 {scope.kind === "staff"
-                  ? "Consulta inventario, catálogo y operación."
+                  ? "Pregunta lo que necesites para tomar decisiones."
                   : "Pregunta por productos, precios o disponibilidad."}
               </p>
               <p className="text-xs text-muted">
-                Todas las respuestas se muestran como texto plano verificado contra el catálogo del negocio.
+                {scope.kind === "staff"
+                  ? "Consulta inventario, pedidos y resumen operativo en texto plano verificado."
+                  : "Todas las respuestas se muestran como texto plano verificado contra el catálogo del negocio."}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {suggestions.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  disabled={!online || isLoading}
-                  onClick={() => void sendMessage(suggestion)}
-                  className="min-h-11 rounded-md border border-line bg-surface-2 px-3 py-2 text-left text-xs text-fg transition-colors hover:border-accent disabled:pointer-events-none disabled:opacity-50"
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
+
+            {scope.kind === "staff" && pulseSnapshot ? (
+              <div className="grid gap-2 text-xs text-muted sm:grid-cols-2">
+                <p className="rounded-md border border-line bg-surface-2 p-3">
+                  <span className="num text-fg">{pulseSnapshot.pendingCount}</span> pedido
+                  {pulseSnapshot.pendingCount === 1 ? "" : "s"} por aprobar
+                </p>
+                <p className="rounded-md border border-line bg-surface-2 p-3">
+                  <span className="num text-fg">{pulseSnapshot.estimatedWaitMinutes} min</span> de espera estimada
+                </p>
+                <p className="rounded-md border border-line bg-surface-2 p-3">
+                  <span className="num text-fg">
+                    {pulseSnapshot.showFinancials && pulseSnapshot.revenueCents !== undefined
+                      ? formatMoney(pulseSnapshot.revenueCents, pulseSnapshot.currency)
+                      : pulseSnapshot.ordersCount}
+                  </span>{" "}
+                  {pulseSnapshot.showFinancials && pulseSnapshot.revenueCents !== undefined
+                    ? "en ventas de hoy"
+                    : "pedidos registrados hoy"}
+                </p>
+                <p className="rounded-md border border-line bg-surface-2 p-3">
+                  <span className="num text-fg">{pulseSnapshot.lowStockCount}</span> productos con existencia baja
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    disabled={!online || isLoading}
+                    onClick={() => void sendMessage(suggestion)}
+                    className="min-h-11 rounded-md border border-line bg-surface-2 px-3 py-2 text-left text-xs text-fg transition-colors hover:border-accent disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -254,9 +352,10 @@ export function ConciergeChat({ scope, className, compact = false }: ConciergeCh
                   : "border border-line bg-bg text-fg",
               )}
             >
-              <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted">
-                {msg.role === "user" ? "Tú" : "Concierge"}
-              </p>
+              <div className="mb-1 flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-wider text-muted">
+                <span>{msg.role === "user" ? "Tú" : "Concierge"}</span>
+                <span>{formatTime(msg.createdAt)}</span>
+              </div>
               <p className="whitespace-pre-wrap break-words leading-relaxed">{msg.content}</p>
             </div>
           </motion.div>
@@ -327,6 +426,29 @@ export function ConciergeChat({ scope, className, compact = false }: ConciergeCh
             <SendHorizontal className="size-4" aria-hidden />
             <span className="hidden sm:inline">Enviar</span>
           </Button>
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted">
+            {scope.kind === "staff" ? <ShieldCheck className="size-3 text-accent" aria-hidden /> : null}
+            <span>
+              {scope.kind === "staff"
+                ? "Solo consulta. Las acciones se confirman en el panel."
+                : "Respuestas basadas en el catálogo real de esta tienda."}
+            </span>
+          </p>
+          {!showHeader && messages.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                resetSession(scope);
+                setErrorBanner(null);
+              }}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded px-1.5 font-mono text-[10px] text-muted transition-colors hover:text-fg"
+            >
+              <RotateCcw className="size-3" aria-hidden />
+              <span>Nueva</span>
+            </button>
+          ) : null}
         </div>
       </form>
     </div>

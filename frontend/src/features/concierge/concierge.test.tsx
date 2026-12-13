@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import { ConciergeChat } from "./ConciergeChat";
+import { ConciergeWidget } from "./ConciergeWidget";
 import { useConciergeStore } from "./conciergeStore";
 import ConciergePage from "./index";
 
@@ -15,10 +17,21 @@ function setOnline(value: boolean) {
   window.dispatchEvent(new Event(value ? "online" : "offline"));
 }
 
-function renderWithQuery(ui: React.ReactElement) {
+function renderWithQuery(ui: React.ReactElement, initialEntry?: string) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  if (initialEntry) {
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route path="*" element={ui} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 
@@ -33,15 +46,44 @@ describe("Concierge IA", () => {
     const user = userEvent.setup();
     const xssPayload = '<script>window.__xss=true</script><img src="x" onerror="alert(1)" /><b>hola</b>';
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/v1/auth/me") {
+        return new Response(
+          JSON.stringify({
+            id: "u-1",
+            tenant_id: "t-1",
+            email: "owner@tendyra.mx",
+            full_name: "Ana",
+            role: "owner",
+            tenant: { id: "t-1", slug: "cafe-norte", name: "Café Norte", business_type: "food", currency: "MXN" },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/v1/reports/summary") {
+        return new Response(
+          JSON.stringify({
+            orders_count: 8,
+            revenue_cents: 124500,
+            items_sold: 14,
+            counts: { pending: 2, preparing: 1, ready: 1 },
+            low_stock_count: 3,
+            out_of_stock_count: 1,
+            estimated_wait_minutes: 15,
+            top_products: [{ name: "Espresso Doble", qty_sold: 6 }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
         JSON.stringify({
           conversation_id: "conv-1",
           reply: xssPayload,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+      );
+    });
 
     const { container } = renderWithQuery(<ConciergePage />);
 
@@ -51,6 +93,7 @@ describe("Concierge IA", () => {
 
     await waitFor(() => {
       expect(screen.getByText(xssPayload)).toBeInTheDocument();
+      expect(within(screen.getByLabelText("Pulso operativo en vivo")).getByText("$1,245.00")).toBeInTheDocument();
     });
 
     expect(container.querySelector("script")).toBeNull();
@@ -155,5 +198,79 @@ describe("Concierge IA", () => {
     expect(screen.getByText("Sin conexión")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Requiere conexión a internet")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeDisabled();
+  });
+
+  it("ConciergeWidget se abre automáticamente con ?concierge=1, muestra sugerencias de tienda y renderiza texto plano", async () => {
+    const user = userEvent.setup();
+    const xssReply = "<script>alert('xss')</script>Te recomendamos el Latte de vainilla.";
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ conversation_id: "conv-w1", reply: xssReply }), { status: 200 }),
+    );
+
+    const { container } = renderWithQuery(
+      <ConciergeWidget slug="cafe-norte" storeName="Café Norte" businessType="food" />,
+      "/s/cafe-norte?concierge=1",
+    );
+
+    const drawer = await screen.findByRole("dialog", { name: "Concierge · Café Norte" });
+    const suggestionBtn = within(drawer).getByRole("button", {
+      name: "¿Qué platillos o bebidas recomiendas hoy de Café Norte?",
+    });
+    await user.click(suggestionBtn);
+
+    await waitFor(() => {
+      expect(within(drawer).getByText(xssReply)).toBeInTheDocument();
+    });
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("ConciergePage oculta montos financieros para cashier y muestra pulso en vivo para owner", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/v1/auth/me") {
+        return new Response(
+          JSON.stringify({
+            id: "u-cash",
+            tenant_id: "t-1",
+            email: "cajero@tendyra.mx",
+            full_name: "Luis",
+            role: "cashier",
+            tenant: { id: "t-1", slug: "cafe-norte", name: "Café Norte", business_type: "food", currency: "MXN" },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/v1/reports/summary") {
+        return new Response(
+          JSON.stringify({
+            orders_count: 11,
+            revenue_cents: 98500,
+            items_sold: 22,
+            counts: { pending: 3, preparing: 2, ready: 1 },
+            low_stock_count: 4,
+            out_of_stock_count: 1,
+            estimated_wait_minutes: 20,
+            top_products: [{ name: "Americano", qty_sold: 9 }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ title: "Not found", status: 404 }), { status: 404 });
+    });
+
+    renderWithQuery(<ConciergePage />, "/app/concierge");
+
+    const sidebar = screen.getByLabelText("Pulso operativo en vivo");
+    await waitFor(() => {
+      expect(within(sidebar).getByText("11")).toBeInTheDocument();
+      expect(within(sidebar).getByText("20 min")).toBeInTheDocument();
+      expect(within(sidebar).getByText("Americano")).toBeInTheDocument();
+    });
+
+    // No muestra montos financieros ni enlace a Inventario para cashier
+    expect(screen.queryByText(/\$985\.00/)).toBeNull();
+    expect(within(sidebar).queryByText("Ventas de hoy")).toBeNull();
+    expect(within(sidebar).queryByText("Ir a Inventario")).toBeNull();
   });
 });
