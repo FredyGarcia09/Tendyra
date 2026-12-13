@@ -4,7 +4,6 @@ use axum::Json;
 use validator::Validate;
 
 use crate::error::{AppError, AppJson};
-use crate::modules::orders::dto::OrderDto;
 use crate::modules::orders::handlers::IDEMPOTENCY_HEADER;
 use crate::modules::orders::service::validate_idempotency_key;
 use crate::pagination::PagedResponse;
@@ -12,7 +11,7 @@ use crate::state::AppState;
 
 use super::dto::{
     PublicCategoriesResponse, PublicOrderLookupDto, PublicOrderLookupQuery, PublicOrderRequest,
-    PublicProductDto, PublicProductsQuery, PublicStoreDto, PublicStoresQuery,
+    PublicOrderResponse, PublicProductDto, PublicProductsQuery, PublicStoreDto, PublicStoresQuery,
 };
 use super::service;
 
@@ -54,7 +53,7 @@ pub async fn create_order(
     Path(slug): Path<String>,
     headers: HeaderMap,
     AppJson(payload): AppJson<PublicOrderRequest>,
-) -> Result<(StatusCode, Json<OrderDto>), AppError> {
+) -> Result<(StatusCode, Json<PublicOrderResponse>), AppError> {
     let raw_key = headers
         .get(IDEMPOTENCY_HEADER)
         .and_then(|v| v.to_str().ok());

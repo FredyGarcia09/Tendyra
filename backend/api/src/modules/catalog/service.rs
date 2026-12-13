@@ -3,7 +3,7 @@ use sea_orm::DatabaseConnection;
 use crate::entities::tenant;
 use crate::error::AppError;
 use crate::modules::auth::service::VALID_BUSINESS_TYPES;
-use crate::modules::orders::dto::{CreateOrderRequest, OrderDto};
+use crate::modules::orders::dto::CreateOrderRequest;
 use crate::modules::orders::repo as orders_repo;
 use crate::modules::orders::service as orders_service;
 use crate::modules::products::repo as products_repo;
@@ -14,7 +14,7 @@ use crate::pagination::{
 
 use super::dto::{
     PublicCategoryDto, PublicOrderLookupDto, PublicOrderLookupQuery, PublicOrderRequest,
-    PublicProductDto, PublicProductsQuery, PublicStoreDto, PublicStoresQuery,
+    PublicOrderResponse, PublicProductDto, PublicProductsQuery, PublicStoreDto, PublicStoresQuery,
 };
 use super::repo::{self, PublicStoreRow};
 
@@ -200,12 +200,31 @@ pub async fn list_products(
     })
 }
 
+pub fn validate_public_delivery_address(
+    fulfillment: &str,
+    delivery_address: Option<&str>,
+) -> Result<(), AppError> {
+    if fulfillment == "delivery" {
+        let is_empty = delivery_address
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_none();
+        if is_empty {
+            return Err(AppError::unprocessable_field(
+                "delivery_address",
+                "delivery_address is required for delivery orders",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub async fn create_public_order(
     db: &DatabaseConnection,
     slug: &str,
     idempotency_key: String,
     req: PublicOrderRequest,
-) -> Result<(OrderDto, bool), AppError> {
+) -> Result<(PublicOrderResponse, bool), AppError> {
     let tenant = resolve_store(db, slug).await?;
     if !tenant.is_open {
         return Err(AppError::store_closed());
@@ -243,6 +262,8 @@ pub async fn create_public_order(
         ));
     }
 
+    validate_public_delivery_address(&fulfillment, req.delivery_address.as_deref())?;
+
     let order_req = CreateOrderRequest {
         items: req.items,
         channel: Some(channel),
@@ -256,7 +277,9 @@ pub async fn create_public_order(
         offline: Some(false),
         placed_at: None,
     };
-    orders_service::create(db, tenant.id, None, idempotency_key, order_req).await
+    let (order, created) =
+        orders_service::create(db, tenant.id, None, idempotency_key, order_req).await?;
+    Ok((PublicOrderResponse::from(order), created))
 }
 
 pub async fn lookup_order(
@@ -314,5 +337,26 @@ mod tests {
         assert!(!phone_digits_match(Some("123"), "123"));
         assert!(!phone_digits_match(None, "8910"));
         assert!(!phone_digits_match(Some("5541238910"), "abcd"));
+    }
+
+    #[test]
+    fn public_delivery_requires_non_empty_address() {
+        use axum::http::StatusCode;
+        use axum::response::IntoResponse;
+
+        assert!(validate_public_delivery_address("pickup", None).is_ok());
+        assert!(validate_public_delivery_address("delivery", Some("Av. Reforma 100")).is_ok());
+
+        let err = validate_public_delivery_address("delivery", Some("   ")).unwrap_err();
+        assert_eq!(
+            err.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let err_none = validate_public_delivery_address("delivery", None).unwrap_err();
+        assert_eq!(
+            err_none.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 }
